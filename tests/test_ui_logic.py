@@ -1272,6 +1272,159 @@ class GambitUIFlowTests(unittest.TestCase):
         self.assertEqual(results["saved_outcome"], "WIN")
         self.assertEqual(results["bottom_adv_badge"], "+5")
 
+    def test_puzzles_multipv_autoplay_chess960_aivai_and_summary(self):
+        prev_cwd = os.getcwd()
+        os.chdir(ROOT_DIR)
+        root = tk.Tk()
+        root.withdraw()
+        app = ui.GambitUI(
+            root,
+            game_mode=ui.MODE_PVP,
+            prompt_mode_on_start=False,
+        )
+        results = {}
+
+        def step_init():
+            if app.engine_busy:
+                root.after(40, step_init)
+                return
+            # 1. Start Puzzle #1 (Scholar's Mate in 1)
+            app.start_puzzle(0)
+            root.after(50, step_after_p1_load)
+
+        def step_after_p1_load():
+            if app.engine_busy:
+                root.after(40, step_after_p1_load)
+                return
+            results["p1_mode"] = app.game_mode
+            # Legal but wrong move d2d4 resets streak and reloads
+            app.make_move("d2d4", animate=False)
+            root.after(550, step_after_p1_wrong)
+
+        def step_after_p1_wrong():
+            if app.engine_busy:
+                root.after(40, step_after_p1_wrong)
+                return
+            results["p1_wrong_streak"] = app.puzzle_streak
+            results["p1_wrong_history_len"] = len(app.move_history)
+            # Now solve Puzzle #1 properly with h5f7
+            app.make_move("h5f7", animate=False)
+            root.after(50, step_after_p1_solved)
+
+        def step_after_p1_solved():
+            if app.engine_busy:
+                root.after(40, step_after_p1_solved)
+                return
+            results["p1_solved_streak"] = app.puzzle_streak
+            results["p1_solved_total"] = app.puzzle_solved
+            # 2. Load 2-move Puzzle #17 (index 16: d3d8, c8d8, d1d8)
+            app.start_puzzle(16)
+            root.after(50, step_after_p17_load)
+
+        def step_after_p17_load():
+            if app.engine_busy:
+                root.after(40, step_after_p17_load)
+                return
+            app.make_move("d3d8", animate=False)
+            root.after(500, step_after_p17_reply)
+
+        def step_after_p17_reply():
+            if app.engine_busy or len(app.move_history) < 2:
+                root.after(40, step_after_p17_reply)
+                return
+            results["p17_mid_moves"] = list(app.move_history)
+            app.make_move("d1d8", animate=False)
+            root.after(50, step_after_p17_solved)
+
+        def step_after_p17_solved():
+            if app.engine_busy:
+                root.after(40, step_after_p17_solved)
+                return
+            results["p17_streak"] = app.puzzle_streak
+            # 3. Switch to Chess960 PvP and request Multi-PV Top-3 Hint
+            app.new_game(mode=ui.MODE_PVP, chess960=True)
+            root.after(60, step_after_chess960)
+
+        def step_after_chess960():
+            if app.engine_busy:
+                root.after(40, step_after_chess960)
+                return
+            results["c960_fen"] = app.initial_fen
+            app.difficulty_var.set("Easy (Depth 2)")
+            app.request_hint()
+            root.after(60, step_after_hint)
+
+        def step_after_hint():
+            if app.engine_busy:
+                root.after(40, step_after_hint)
+                return
+            results["hint_moves_len"] = len(app.hint_moves)
+            results["hint_banner"] = app.opening_label.cget("text")
+            # 4. Play 2 moves and test Auto-Play replay
+            app.make_move(app.legal_moves[0], animate=False)
+            root.after(50, step_after_c960_m1)
+
+        def step_after_c960_m1():
+            if app.engine_busy:
+                root.after(40, step_after_c960_m1)
+                return
+            app.make_move(app.legal_moves[0], animate=False)
+            root.after(50, step_after_c960_m2)
+
+        def step_after_c960_m2():
+            if app.engine_busy:
+                root.after(40, step_after_c960_m2)
+                return
+            app.toggle_autoplay()
+            results["autoplay_started"] = app.autoplaying
+            results["autoplay_start_idx"] = app.view_index
+            root.after(950, step_after_autoplay)
+
+        def step_after_autoplay():
+            results["autoplay_advanced_idx"] = app.view_index
+            app._stop_autoplay()
+            # 5. Switch to AI vs AI spectator mode and watch at least 1 self-play move
+            app.new_game(mode=ui.MODE_AIVAI)
+            root.after(150, step_wait_aivai)
+
+        def step_wait_aivai():
+            if len(app.move_history) < 1:
+                root.after(80, step_wait_aivai)
+                return
+            results["aivai_mode"] = app.game_mode
+            results["aivai_moves"] = len(app.move_history)
+            results["done"] = True
+            app.close()
+
+        try:
+            root.after(100, step_init)
+            root.mainloop()
+        finally:
+            os.chdir(prev_cwd)
+            if app.engine.poll() is None:
+                app.engine.terminate()
+                app.engine.wait(timeout=2)
+            if app.engine.stdin:
+                app.engine.stdin.close()
+            if app.engine.stdout:
+                app.engine.stdout.close()
+
+        self.assertTrue(results.get("done"))
+        self.assertEqual(results["p1_mode"], ui.MODE_PUZZLE)
+        self.assertEqual(results["p1_wrong_streak"], 0)
+        self.assertEqual(results["p1_wrong_history_len"], 0)
+        self.assertEqual(results["p1_solved_streak"], 1)
+        self.assertEqual(results["p1_solved_total"], 1)
+        self.assertEqual(results["p17_mid_moves"], ["d3d8", "c8d8"])
+        self.assertEqual(results["p17_streak"], 2)
+        self.assertGreaterEqual(results["hint_moves_len"], 2)
+        self.assertTrue(results["hint_banner"].startswith("Hints:"))
+        self.assertTrue(results["autoplay_started"])
+        self.assertEqual(results["autoplay_start_idx"], 0)
+        self.assertGreaterEqual(results["autoplay_advanced_idx"], 1)
+        self.assertEqual(results["aivai_mode"], ui.MODE_AIVAI)
+        self.assertGreaterEqual(results["aivai_moves"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

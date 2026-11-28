@@ -355,6 +355,22 @@ int main()
             }
         }
 
+        else if(command == "MULTI_PV")
+        {
+            int k = 3;
+            int maxDepth = 4;
+            int timeLimitMs = 900;
+            cin >> k >> maxDepth >> timeLimitMs;
+
+            vector<SearchResult> lines = searchEngine.findMultiPV(chessboard, k, maxDepth, timeLimitMs);
+            cout << "MULTI_PV " << lines.size();
+            for(const auto& item : lines)
+            {
+                cout << " " << item.bestMove << ":" << item.score;
+            }
+            cout << endl;
+        }
+
         else if(command == "PERFT")
         {
             int depth = 1;

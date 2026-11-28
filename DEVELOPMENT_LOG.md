@@ -483,3 +483,38 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
   - Isolated `dist/GambitChess.exe` launch test from an empty temp directory — Passed (`EXE_ALIVE_ISOLATED: True`, `13.0 MB`).
   - `1280x680` geometry check (`fit_ok=True`, `eval_bar_mapped=1`, `hdr_end=352`, `sidebar_w=386`) — Passed.
   - `python -m unittest discover -s tests -v` — **51 / 51 tests passed (`OK`)**.
+- **Commits:** `e2efdbc`, `4bede3a`.
+
+---
+
+## Milestone 21: Puzzles, Multi-PV Hints, Endgame Mop-Up, Wood Audio, Auto-Play, AI vs AI & Chess960
+
+### Implemented Features
+1. **Chess Puzzles / Tactics Trainer (`puzzles.py`, `ui.py`):**
+   - Added `puzzles.py` with 24 curated puzzles (`PUZZLES`, IDs `1–24`) spanning `Mate in 1`, `Mate in 2`, `Back-Rank Mate`, `Smothered Mate`, `Arabian Mate`, `Bishop Mate`, and `Knight Fork` — every puzzle verified against `gambit.exe`.
+   - Added the `Puzzles` sidebar mode switch button, forced opponent reply execution, streak tracking with wrong-move reset/reload, `Next` puzzle cycling, and persistent `puzzle_solved` / `puzzle_best_streak` settings.
+2. **Post-Game Summary Card & Cross-Platform Synthesized Wood Audio (`chess_utils.py`, `ui.py`):**
+   - Added `show_post_game_summary()` modal displaying result, opening, move count, accuracy percentages, and classification counts with one-click Review / New Game actions.
+   - Added pure-stdlib synthesized cached wood sound pack (`DEFAULT_SOUNDS_DIR`, `ensure_sound_pack()`, `move/capture/castle/check/gameover.wav`) and cross-platform playback (`winsound.PlaySound` on Windows preserving `winsound.Beep` when mocked, `afplay`/`aplay`/`paplay` on macOS/Linux).
+3. **C++ Endgame Mop-Up Evaluation & Top-3 Multi-PV Hints (`Search.h`, `Search.cpp`, `main.cpp`, `ai.py`, `ui.py`):**
+   - Added winning endgame mop-up evaluation inside `evaluateCentipawns()` (corner-push and winning-king proximity on `K+Q/R` vs `K`-like endgames).
+   - Added `Search::findMultiPV()` and the `MULTI_PV <k> <depth> <time_ms>` command in `main.cpp`, exposed in `ai.py` via `get_multi_pv_with_engine()`.
+   - Upgraded `ui.py` Hint display to render Top-3 ranked arrows (Gold / Teal / Sky) plus compact multi-PV banner scores.
+4. **AI vs AI Mode, Auto-Play Replay & Chess960 (`chess_utils.py`, `ui.py`, `build_app.py`):**
+   - Added `MODE_AIVAI` spectator match loop with `_game_generation` stale-callback cancellation.
+   - Added `Auto` / `Pause` replay control in Move History.
+   - Added `generate_chess960_fen()` FIDE Chess960 starting position generator integrated into `choose_game_mode()`, `new_game(chess960=True)`, and engine reset (`send_new_game()`), plus `"puzzles"` hidden import in `build_app.py`.
+
+### Verification
+- `g++ -std=c++17 -O2 -static -static-libgcc -static-libstdc++ main.cpp Board.cpp Move.cpp Search.cpp Evaluation.cpp -o gambit.exe` — Passed (`MULTI_PV 3` verified, `ANALYZE_MOVE` endgame eval verified).
+- `python -m py_compile ui.py chess_utils.py ai.py puzzles.py build_app.py tests/test_engine.py tests/test_chess_utils.py tests/test_ui_logic.py` — Passed.
+- `1280x680` layout check (`fit_ok=True`, `sidebar_w=386`, `mode_w=352`, `autoplay_w=56`, `eval_bar_mapped=1`, `hdr_end=352`, `title_overlap=False`) — Passed.
+- `python -m unittest discover -s tests -v` — **54 / 54 tests passed (`OK`)**.
+
+- **Files Created / Modified:**
+  - `puzzles.py`
+  - `Search.h`, `Search.cpp`, `main.cpp`
+  - `ai.py`, `chess_utils.py`, `ui.py`, `build_app.py`
+  - `tests/test_engine.py`, `tests/test_chess_utils.py`, `tests/test_ui_logic.py`
+  - `README.md`, `DEVELOPMENT_LOG.md`
+

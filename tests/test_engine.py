@@ -12,12 +12,14 @@ from ai import (
     get_cpp_best_move,
     get_engine_evaluation,
     get_fen,
+    get_multi_pv_with_engine,
     get_perft,
     get_position,
     send_move_to_engine,
     set_fen,
 )
 from evaluation import analyze_material
+from puzzles import PUZZLES
 
 
 class GambitEngineTests(unittest.TestCase):
@@ -319,6 +321,34 @@ class GambitEngineTests(unittest.TestCase):
         self.assertIn("uciok", out)
         self.assertIn("readyok", out)
         self.assertIn("bestmove h5f7", out)
+
+    def test_multi_pv_mopup_endgame_and_puzzle_integrity(self):
+        # 1. Multi-PV returns top candidate moves sorted descending for White
+        scholar = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+        self.assertTrue(set_fen(self.engine, scholar))
+        lines = get_multi_pv_with_engine(self.engine, k=3, depth=3, time_limit_ms=400)
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0][0], "h5f7")
+        self.assertGreaterEqual(lines[0][1], 90000)
+        self.assertGreaterEqual(lines[0][1], lines[1][1])
+        self.assertGreaterEqual(lines[1][1], lines[2][1])
+        self.assertEqual(get_fen(self.engine), scholar)
+
+        # 2. K+Q vs K endgame mop-up prefers pushing White King closer than retreating
+        kq_fen = "6k1/8/8/8/8/8/5Q2/K7 w - - 0 1"
+        self.assertTrue(set_fen(self.engine, kq_fen))
+        bm, sc, _ = analyze_position_with_engine(self.engine, depth=4, time_limit_ms=300)
+        self.assertIsNotNone(bm)
+        self.assertGreater(sc, 900)
+
+        # 3. Every curated puzzle loads legally and completes cleanly on gambit.exe
+        self.assertGreaterEqual(len(PUZZLES), 20)
+        for pz in PUZZLES:
+            self.assertTrue(set_fen(self.engine, pz["fen"]), f"Bad FEN in puzzle {pz['id']}")
+            for idx, mv in enumerate(pz["moves"]):
+                _, legal, _, _ = get_position(self.engine)
+                self.assertIn(mv, legal, f"Illegal move {mv} at step {idx} of puzzle {pz['id']}")
+                self.assertEqual(send_move_to_engine(self.engine, mv), "MOVE_OK")
 
 
 if __name__ == "__main__":

@@ -330,6 +330,7 @@ int evaluateCentipawns(Board& chessboard)
 
     int wBishops = 0, bBishops = 0;
     int wkR = -1, wkC = -1, bkR = -1, bkC = -1;
+    int wMat = 0, bMat = 0;
 
     int wPawnCount[8] = {0};
     int bPawnCount[8] = {0};
@@ -394,11 +395,13 @@ int evaluateCentipawns(Board& chessboard)
 
             if(isWhite)
             {
+                wMat += val;
                 mgScore += val + mgPst;
                 egScore += val + egPst;
             }
             else
             {
+                bMat += val;
                 mgScore -= (val + mgPst);
                 egScore -= (val + egPst);
             }
@@ -587,6 +590,24 @@ int evaluateCentipawns(Board& chessboard)
                 else if(bkR + 2 < 8 && b[bkR + 2][fc] == 'p') mgScore -= 6;
                 else if(bPawnCount[fc] == 0) mgScore += 14;
             }
+        }
+    }
+
+    // Winning-side endgame mop-up: push enemy king toward corners and close king distance
+    if(wkR >= 0 && bkR >= 0)
+    {
+        int kingDist = abs(wkR - bkR) + abs(wkC - bkC);
+        if(wMat >= bMat + 300 && bMat <= 500)
+        {
+            int dr = bkR < 3 ? (3 - bkR) : (bkR > 4 ? (bkR - 4) : 0);
+            int dc = bkC < 3 ? (3 - bkC) : (bkC > 4 ? (bkC - 4) : 0);
+            egScore += 12 * (dr + dc) + 5 * (14 - kingDist);
+        }
+        else if(bMat >= wMat + 300 && wMat <= 500)
+        {
+            int dr = wkR < 3 ? (3 - wkR) : (wkR > 4 ? (wkR - 4) : 0);
+            int dc = wkC < 3 ? (3 - wkC) : (wkC > 4 ? (wkC - 4) : 0);
+            egScore -= 12 * (dr + dc) + 5 * (14 - kingDist);
         }
     }
 
@@ -1243,6 +1264,87 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
     result.score = whiteTurn ? bestScoreSide : -bestScoreSide;
     result.nodes = ctx.nodes;
     return result;
+}
+
+vector<SearchResult> Search::findMultiPV(Board& board, int count, int maxDepth, int timeLimitMs)
+{
+    vector<SearchResult> results;
+    if(count <= 0) return results;
+
+    BoardState rootBackup = board.saveState();
+    bool whiteTurn = board.getWhiteTurn();
+    vector<Move> legalMoves = board.generateLegalMoves(whiteTurn);
+    if(legalMoves.empty())
+    {
+        return results;
+    }
+
+    SearchContext ctx;
+    if(timeLimitMs > 0)
+    {
+        ctx.hasDeadline = true;
+        ctx.deadline = chrono::steady_clock::now() + chrono::milliseconds(timeLimitMs);
+    }
+    uint64_t rootKey = ZOBRIST.hash(rootBackup);
+    ctx.pathHashes[0] = rootKey;
+
+    struct ScoredRootMove
+    {
+        string uci;
+        int sideScore;
+    };
+
+    vector<ScoredRootMove> scored;
+    ctx.orderMoves(board, legalMoves, 0, "");
+    for(auto& m : legalMoves)
+    {
+        scored.push_back({m.getChessNotation(), 0});
+    }
+
+    int targetDepth = max(1, maxDepth);
+    for(int d = 1; d <= targetDepth; d++)
+    {
+        ctx.timedOut = false;
+        vector<ScoredRootMove> iterScored;
+        iterScored.reserve(legalMoves.size());
+
+        // Search in current best order from previous iteration
+        for(size_t i = 0; i < scored.size(); i++)
+        {
+            if(d > 1 && ctx.checkTimeout()) break;
+            const string& targetUci = scored[i].uci;
+            auto it = find_if(legalMoves.begin(), legalMoves.end(), [&](Move& m) {
+                return m.getChessNotation() == targetUci;
+            });
+            if(it == legalMoves.end()) continue;
+
+            BoardState st = board.saveState();
+            board.makeMove(*it);
+            int score = -ctx.negamax(board, d - 1, -INF_SCORE, INF_SCORE, 1, true);
+            board.restoreState(st);
+
+            if(d > 1 && ctx.timedOut) break;
+            iterScored.push_back({targetUci, score});
+        }
+
+        if(iterScored.size() == scored.size())
+        {
+            sort(iterScored.begin(), iterScored.end(), [](const ScoredRootMove& a, const ScoredRootMove& b) {
+                return a.sideScore > b.sideScore;
+            });
+            scored.swap(iterScored);
+        }
+        if(ctx.timedOut && d > 1) break;
+    }
+
+    board.restoreState(rootBackup);
+    size_t limit = min(static_cast<size_t>(count), scored.size());
+    for(size_t i = 0; i < limit; i++)
+    {
+        int whiteScore = whiteTurn ? scored[i].sideScore : -scored[i].sideScore;
+        results.push_back({scored[i].uci, whiteScore, ctx.nodes});
+    }
+    return results;
 }
 
 unsigned long long Search::perft(Board& board, int depth)

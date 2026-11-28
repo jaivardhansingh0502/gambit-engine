@@ -15,9 +15,11 @@ from chess_utils import (
     compute_game_outcome,
     compute_player_stats,
     detect_opening_name,
+    ensure_sound_pack,
     format_captured_tray,
     format_san_move,
     generate_app_icon,
+    generate_chess960_fen,
     get_captured_piece,
     get_engine_executable_name,
     get_resource_path,
@@ -255,6 +257,36 @@ class ChessUtilsTests(unittest.TestCase):
 
         self.assertIn("gambit", get_engine_executable_name())
         self.assertTrue(get_resource_path("assets", "gambit.ico").endswith("gambit.ico"))
+
+    def test_chess960_fen_and_wood_wav_sound_pack(self):
+        for seed in range(30):
+            fen = generate_chess960_fen(seed=seed)
+            parts = fen.split()
+            self.assertEqual(len(parts), 6)
+            ranks = parts[0].split("/")
+            self.assertEqual(len(ranks), 8)
+            white_rank = ranks[7]
+            black_rank = ranks[0]
+            self.assertEqual(white_rank.lower(), black_rank)
+            self.assertEqual(sorted(white_rank), sorted("RNBQKBNR"))
+            bishops = [i for i, ch in enumerate(white_rank) if ch == "B"]
+            self.assertNotEqual(bishops[0] % 2, bishops[1] % 2)
+            rooks = [i for i, ch in enumerate(white_rank) if ch == "R"]
+            king = white_rank.index("K")
+            self.assertTrue(rooks[0] < king < rooks[1])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pack = ensure_sound_pack(sounds_dir=tmpdir)
+            self.assertEqual(
+                set(pack.keys()),
+                {"move", "capture", "castle", "check", "gameover"},
+            )
+            for wav_path in pack.values():
+                self.assertTrue(os.path.exists(wav_path))
+                with open(wav_path, "rb") as f:
+                    hdr = f.read(12)
+                self.assertEqual(hdr[:4], b"RIFF")
+                self.assertEqual(hdr[8:12], b"WAVE")
 
 
 if __name__ == "__main__":

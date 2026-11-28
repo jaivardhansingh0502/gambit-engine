@@ -158,6 +158,26 @@ def get_cpp_best_move(engine, depth=5, time_limit_ms=1500):
 def analyze_position_with_engine(engine, depth=3, time_limit_ms=150):
     return _run_cpp_search_command(engine, "ANALYZE_MOVE", depth, time_limit_ms)
 
+
+def get_multi_pv_with_engine(engine, k=3, depth=4, time_limit_ms=900):
+    engine.stdin.write(f"MULTI_PV {int(k)} {int(depth)} {int(time_limit_ms)}\n")
+    engine.stdin.flush()
+
+    line = engine.stdout.readline()
+    if line == "":
+        raise RuntimeError("C++ engine closed its output during MULTI_PV.")
+
+    parts = line.strip().split()
+    if len(parts) < 2 or parts[0] != "MULTI_PV":
+        raise RuntimeError(f"Unexpected MULTI_PV response: {line.strip()}")
+
+    results = []
+    for token in parts[2:]:
+        if ":" in token:
+            mv, sc = token.split(":", 1)
+            results.append((mv, int(sc)))
+    return results
+
 def get_perft(engine, depth):
     engine.stdin.write(f"PERFT {int(depth)}\n")
     engine.stdin.flush()

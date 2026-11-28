@@ -3,6 +3,7 @@
 
 #include "Board.h"
 #include <string>
+#include <vector>
 
 struct SearchResult
 {
@@ -16,6 +17,7 @@ class Search
 public:
     Search();
     SearchResult findBestMove(Board& board, int maxDepth, int timeLimitMs, bool useBook = true);
+    std::vector<SearchResult> findMultiPV(Board& board, int count, int maxDepth, int timeLimitMs);
     unsigned long long perft(Board& board, int depth);
 };
 

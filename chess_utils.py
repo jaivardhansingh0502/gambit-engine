@@ -2,11 +2,14 @@ from datetime import datetime
 import json
 import math
 import os
+import random
 import re
+import shutil
 import struct
 import subprocess
 import sys
 import threading
+import wave
 
 try:
     import winsound
@@ -78,6 +81,7 @@ DEFAULT_GAMES_PATH = os.path.join(
     "saved_games.json",
 )
 DEFAULT_APP_ICON_PATH = get_resource_path("assets", "gambit.ico")
+DEFAULT_SOUNDS_DIR = os.path.join(get_user_data_dir(), "sounds")
 
 DEFAULT_TIME_CONTROLS = {
     "Untimed": None,
@@ -97,6 +101,8 @@ DEFAULT_USER_SETTINGS = {
     "time_control": "Untimed",
     "game_mode": "PvAI",
     "human_color": "WHITE",
+    "puzzle_solved": 0,
+    "puzzle_best_streak": 0,
 }
 
 OPENING_LINES = [
@@ -532,11 +538,110 @@ def compute_player_stats(games):
     }
 
 
+def generate_chess960_fen(seed=None):
+    """Generate a FIDE Chess960 (Fischer Random) starting FEN with valid symmetry."""
+    rng = random.Random(seed)
+    slots = [None] * 8
+    # 1. Opposite-color bishops
+    slots[rng.choice([0, 2, 4, 6])] = "B"
+    slots[rng.choice([1, 3, 5, 7])] = "B"
+    # 2. Queen and two knights on remaining empty squares
+    empty = [i for i, v in enumerate(slots) if v is None]
+    q_idx = rng.choice(empty)
+    slots[q_idx] = "Q"
+    empty.remove(q_idx)
+    n_slots = rng.sample(empty, 2)
+    for idx in n_slots:
+        slots[idx] = "N"
+        empty.remove(idx)
+    # 3. King strictly between the two rooks
+    empty.sort()
+    slots[empty[0]] = "R"
+    slots[empty[1]] = "K"
+    slots[empty[2]] = "R"
+
+    white_rank = "".join(slots)
+    black_rank = white_rank.lower()
+    # Castling flags only match Board.cpp e1/a1/h1 expectation when aligned
+    castling = (
+        "KQkq"
+        if (slots[4] == "K" and slots[0] == "R" and slots[7] == "R")
+        else "-"
+    )
+    return f"{black_rank}/pppppppp/8/8/8/8/PPPPPPPP/{white_rank} w {castling} - 0 1"
+
+
+_SOUND_SPECS = {
+    "move": [(185.0, 42.0, 0.0, 0.065), (420.0, 85.0, 0.0, 0.035)],
+    "capture": [(260.0, 50.0, 0.0, 0.080), (620.0, 95.0, 0.008, 0.055)],
+    "castle": [(180.0, 48.0, 0.0, 0.055), (230.0, 52.0, 0.060, 0.065)],
+    "check": [(220.0, 45.0, 0.0, 0.060), (880.0, 18.0, 0.010, 0.145)],
+    "gameover": [(523.25, 10.0, 0.0, 0.220), (659.25, 9.0, 0.075, 0.240), (783.99, 8.0, 0.150, 0.280)],
+}
+
+
+def _synthesize_wav_samples(layers, sample_rate=22050):
+    total_dur = max(delay + dur for _, _, delay, dur in layers) + 0.01
+    n_samples = int(total_dur * sample_rate)
+    buf = [0.0] * n_samples
+    for freq, decay, delay, dur in layers:
+        start_idx = int(delay * sample_rate)
+        end_idx = min(n_samples, int((delay + dur) * sample_rate))
+        for i in range(start_idx, end_idx):
+            t = (i - start_idx) / sample_rate
+            env = math.exp(-decay * t)
+            # Warm wooden transient: fundamental + damped 2nd harmonic
+            val = (
+                0.70 * math.sin(2.0 * math.pi * freq * t)
+                + 0.30 * math.sin(2.0 * math.pi * freq * 2.04 * t) * math.exp(-15.0 * t)
+            ) * env
+            buf[i] += val
+    pcm = bytearray()
+    for sample in buf:
+        clamped = max(-0.95, min(0.95, sample * 0.65))
+        pcm.extend(struct.pack("<h", int(clamped * 32767)))
+    return bytes(pcm)
+
+
+def ensure_sound_pack(sounds_dir=DEFAULT_SOUNDS_DIR):
+    """Generate cached realistic wood chess .wav audio files using stdlib."""
+    os.makedirs(sounds_dir, exist_ok=True)
+    paths = {}
+    for kind, layers in _SOUND_SPECS.items():
+        wav_path = os.path.join(sounds_dir, f"{kind}.wav")
+        if not os.path.exists(wav_path):
+            pcm = _synthesize_wav_samples(layers)
+            with wave.open(wav_path, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(22050)
+                wf.writeframes(pcm)
+        paths[kind] = wav_path
+    return paths
+
+
 def play_sound(kind, enabled=True):
     if not enabled:
         return
 
+    resolved_kind = kind if kind in _SOUND_SPECS else "move"
+
     if winsound is not None:
+        # Real Windows winsound exposes integer flags; mocked winsound in tests uses Beep
+        is_real_winsound = isinstance(getattr(winsound, "SND_FILENAME", None), int) and isinstance(
+            getattr(winsound, "SND_ASYNC", None), int
+        )
+        if is_real_winsound:
+            try:
+                wav_path = ensure_sound_pack()[resolved_kind]
+                winsound.PlaySound(
+                    wav_path,
+                    winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
+                )
+                return
+            except Exception:
+                pass
+
         tones = {
             "move": (520, 35),
             "capture": (680, 50),
@@ -555,27 +660,31 @@ def play_sound(kind, enabled=True):
         threading.Thread(target=_beep, daemon=True).start()
         return
 
-    if sys.platform == "darwin":
-        mac_sounds = {
-            "move": "/System/Library/Sounds/Pop.aiff",
-            "capture": "/System/Library/Sounds/Tink.aiff",
-            "castle": "/System/Library/Sounds/Pop.aiff",
-            "check": "/System/Library/Sounds/Glass.aiff",
-            "gameover": "/System/Library/Sounds/Hero.aiff",
-        }
-        sound_file = mac_sounds.get(kind, "/System/Library/Sounds/Pop.aiff")
-        if os.path.exists(sound_file):
-            def _afplay():
-                try:
-                    subprocess.Popen(
-                        ["afplay", sound_file],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                except Exception:
-                    pass
+    try:
+        wav_path = ensure_sound_pack()[resolved_kind]
+    except Exception:
+        wav_path = None
 
-            threading.Thread(target=_afplay, daemon=True).start()
+    player = None
+    if sys.platform == "darwin" and wav_path and shutil.which("afplay"):
+        player = ["afplay", wav_path]
+    elif wav_path and shutil.which("aplay"):
+        player = ["aplay", "-q", wav_path]
+    elif wav_path and shutil.which("paplay"):
+        player = ["paplay", wav_path]
+
+    if player:
+        def _play_external():
+            try:
+                subprocess.Popen(
+                    player,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                pass
+
+        threading.Thread(target=_play_external, daemon=True).start()
 
 
 def parse_custom_time_control(minutes, increment):
