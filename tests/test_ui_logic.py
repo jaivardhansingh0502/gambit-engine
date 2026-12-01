@@ -1378,9 +1378,12 @@ class GambitUIFlowTests(unittest.TestCase):
             app.toggle_autoplay()
             results["autoplay_started"] = app.autoplaying
             results["autoplay_start_idx"] = app.view_index
-            root.after(950, step_after_autoplay)
+            root.after(700, lambda: step_after_autoplay(0))
 
-        def step_after_autoplay():
+        def step_after_autoplay(tries=0):
+            if app.view_index < 1 and tries < 20:
+                root.after(80, lambda n=tries + 1: step_after_autoplay(n))
+                return
             results["autoplay_advanced_idx"] = app.view_index
             app._stop_autoplay()
             # 5. Switch to AI vs AI spectator mode and watch at least 1 self-play move
@@ -1513,6 +1516,55 @@ class GambitUIFlowTests(unittest.TestCase):
                 return
             results["drill_solved"] = app.drill_solved
             results["drill_feedback"] = app.puzzle_feedback
+
+            # 4. AI vs AI Stop -> Free-Play 6 moves -> Return to Original Stopped Pos -> Resume AI
+            app.new_game(mode=ui.MODE_AIVAI)
+            root.after(120, step_wait_aivai_start)
+
+        def step_wait_aivai_start():
+            if len(app.move_history) < 2 or not app.position_history:
+                root.after(60, step_wait_aivai_start)
+                return
+            app.toggle_aivai_pause()
+            results["aivai_paused_flag"] = app.aivai_paused
+            results["aivai_btn_paused"] = app.resign_button.cget("text")
+            results["aivai_orig_btn_disabled"] = str(app.draw_button["state"])
+            results["aivai_stop_idx"] = app.aivai_stop_index
+            results["aivai_stop_moves"] = list(app.move_history)
+            results["aivai_stop_board"] = [r[:] for r in app.board]
+            # Wait briefly for any in-flight engine lock, then play 6 free moves directly on the board!
+            root.after(120, lambda: step_play_explore(0))
+
+        def step_play_explore(step_num):
+            if app.engine_busy:
+                root.after(40, lambda n=step_num: step_play_explore(n))
+                return
+            if step_num >= 6:
+                results["explore_len"] = len(app.variation_moves)
+                results["explore_main_intact"] = list(app.move_history)
+                results["orig_btn_enabled"] = str(app.draw_button["state"])
+                # Return to original stopped position!
+                app.return_to_aivai_stop()
+                results["returned_var_mode"] = app.variation_mode
+                results["returned_view_idx"] = app.view_index
+                results["returned_board_same"] = (app.board == results["aivai_stop_board"])
+                # Now resume AI vs AI and confirm at least 1 more AI move is appended!
+                app.toggle_aivai_pause()
+                results["resumed_paused_flag"] = app.aivai_paused
+                results["resumed_btn_text"] = app.resign_button.cget("text")
+                root.after(120, step_wait_aivai_resumed)
+                return
+            if not app.legal_moves:
+                step_play_explore(6)
+                return
+            app.make_move(app.legal_moves[0], animate=False)
+            root.after(50, lambda n=step_num + 1: step_play_explore(n))
+
+        def step_wait_aivai_resumed():
+            if len(app.move_history) <= len(results["aivai_stop_moves"]):
+                root.after(70, step_wait_aivai_resumed)
+                return
+            results["resumed_moves_len"] = len(app.move_history)
             results["done"] = True
             app.close()
 
@@ -1546,6 +1598,19 @@ class GambitUIFlowTests(unittest.TestCase):
         self.assertEqual(results["drill_mode"], ui.MODE_PUZZLE)
         self.assertEqual(results["drill_solved"], 1)
         self.assertIn("Solved", results["drill_feedback"])
+        self.assertTrue(results["aivai_paused_flag"])
+        self.assertEqual(results["aivai_btn_paused"], "▶ Resume AI")
+        self.assertEqual(results["aivai_orig_btn_disabled"], "disabled")
+        self.assertEqual(results["aivai_stop_idx"], len(results["aivai_stop_moves"]))
+        self.assertEqual(results["explore_len"], 6)
+        self.assertEqual(results["explore_main_intact"], results["aivai_stop_moves"])
+        self.assertEqual(results["orig_btn_enabled"], "normal")
+        self.assertFalse(results["returned_var_mode"])
+        self.assertEqual(results["returned_view_idx"], results["aivai_stop_idx"])
+        self.assertTrue(results["returned_board_same"])
+        self.assertFalse(results["resumed_paused_flag"])
+        self.assertEqual(results["resumed_btn_text"], "⏸ Stop AI")
+        self.assertGreater(results["resumed_moves_len"], len(results["aivai_stop_moves"]))
 
 
 if __name__ == "__main__":

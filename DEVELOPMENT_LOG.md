@@ -543,5 +543,24 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile` across all modules and tests — Passed.
 - `1280x680` layout check (`fit_ok=True`, `sidebar_w=386`, `mode_w=352`, `autoplay_w=56`, `whatif_w=70`, `hdr_end=352`, `title_overlap=False`) — Passed.
 - `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 52.709s)**.
+- **Commit:** `dfa6586` (tag `v2.0.0`).
+
+---
+
+## Milestone 23: Sculpted Staunton Pieces & AI vs AI Stop / Free-Play Explore / Return-to-Stop
+
+### Implemented Features
+1. **Lustrous Sculpted Vector Pieces (`ui_board.py`):**
+   - Upgraded `Vector Staunton` and `Modern Minimal` in `ui_board.py` from flat angular polygons to curved (`smooth=True`), lathe-shaded tournament pieces with warm cream-ivory (`#FFF8E7`) & champagne shading (`#DEC597`) vs lustrous ebony (`#272A34`) & slate-pewter specular highlights/engraved collars, expressive knight mane/eye, crown jewels, and plinth shadows.
+2. **AI vs AI Pause / Analyze / Free-Play Explore & Return to Original (`themes.py`, `ui.py`):**
+   - Added `⏸ Stop AI` / `▶ Resume AI` control (and `Space` shortcut) usable mid-match in `MODE_AIVAI`.
+   - Pausing freezes `aivai_stop_index` and unlocks both full history/review analysis (`◀ Back`, `Next ▶`, `🔍 Review`, `💡 Hint`) and immediate interactive **both-sides free-play** on the board (non-destructive exploration moves that keep original `move_history` intact).
+   - Added `↩ Original` (`return_to_aivai_stop()`) to snap straight back to the exact stopped AI vs AI board after exploring any number of moves, plus `▶ Resume AI` (`resume_aivai()`) to deterministically resync C++ engine state and continue self-play.
+
+### Verification
+- `python -m py_compile ui.py themes.py ui_board.py tests/test_ui_logic.py` — Passed.
+- `1280x680` layout check (`fit_ok=True`, `sidebar_w=386`, `mode_w=352`, `autoplay_w=56`, `whatif_w=70`, `hdr_end=352`, `title_overlap=False`) — Passed.
+- `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 21.653s)**.
+
 
 

@@ -293,10 +293,13 @@ def format_status_text(
     white_turn,
     engine_busy,
     game_mode=MODE_PVAI,
-    human_color=HUMAN_COLOR_WHITE
+    human_color=HUMAN_COLOR_WHITE,
+    aivai_paused=False
 ):
     if game_mode == MODE_AIVAI and game_status not in GAME_OVER_STATUSES:
         side = "White" if white_turn else "Black"
+        if aivai_paused:
+            return f"AI vs AI (Paused) — {side} to move (Play or Analyze)", "#34D399"
         return f"{side} AI thinking..." if engine_busy else f"AI vs AI — {side} to move", "#60A5FA"
 
     if game_mode == MODE_LAN and game_status not in GAME_OVER_STATUSES:

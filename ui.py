@@ -152,6 +152,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.variation_san = []
         self.variation_snapshots = []
         self.variation_view_idx = -1
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self.root.configure(bg=self.theme["bg"])
 
         try:
@@ -1626,6 +1628,111 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.variation_snapshots = []
         self.variation_view_idx = -1
 
+    def toggle_aivai_pause(self):
+        if self.closing or self.game_mode != MODE_AIVAI or self.game_status in GAME_OVER_STATUSES:
+            return
+        if self.aivai_paused:
+            self.resume_aivai()
+        else:
+            self.stop_aivai()
+
+    def stop_aivai(self):
+        if self.closing or self.game_mode != MODE_AIVAI or self.game_status in GAME_OVER_STATUSES:
+            return
+        self._game_generation += 1
+        self._cancel_animation()
+        self._stop_autoplay()
+        self.aivai_paused = True
+        self.engine_busy = False
+        stop_idx = max(0, len(self.position_history) - 1) if self.position_history else 0
+        self.aivai_stop_index = stop_idx
+        if self.position_history and 0 <= stop_idx < len(self.position_history):
+            self._apply_view_index(stop_idx)
+        else:
+            self._update_controls()
+            self.draw_board()
+
+    def return_to_aivai_stop(self):
+        if self.closing or self.game_mode != MODE_AIVAI:
+            return
+        self._cancel_animation()
+        self._stop_autoplay()
+        self._exit_variation_if_active()
+        target = self.aivai_stop_index
+        if target is None and self.position_history:
+            target = len(self.position_history) - 1
+        if target is not None and self.position_history and 0 <= target < len(self.position_history):
+            self._apply_view_index(target)
+        else:
+            self._update_controls()
+            self.draw_board()
+
+    def resume_aivai(self):
+        if self.closing or self.game_mode != MODE_AIVAI or self.game_status in GAME_OVER_STATUSES:
+            return
+        if self.variation_mode or (
+            self.aivai_stop_index is not None and self.view_index != self.aivai_stop_index
+        ):
+            self.return_to_aivai_stop()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
+        self._game_generation += 1
+        gen = self._game_generation
+        self.engine_busy = True
+        self.selected_square = None
+        self.selected_moves = []
+        self._update_controls()
+        self.draw_board()
+        threading.Thread(
+            target=self._resume_aivai_worker,
+            args=(gen,),
+            daemon=True,
+        ).start()
+
+    def _resume_aivai_worker(self, gen):
+        try:
+            start_fen = self.initial_fen or STANDARD_START_FEN
+            moves_to_replay = list(self.move_history)
+            with self.engine_lock:
+                if gen != self._game_generation or self.closing:
+                    return
+                self._ensure_engine_alive(replay_state=False)
+                self.engine.stdin.write("NEW_GAME\n")
+                self.engine.stdin.flush()
+                if self.engine.stdout.readline().strip() != "NEW_GAME_OK":
+                    raise RuntimeError("Failed resetting engine to resume AI vs AI.")
+                if start_fen != STANDARD_START_FEN:
+                    if not set_fen(self.engine, start_fen):
+                        raise RuntimeError(f"Failed setting FEN on resume: {start_fen}")
+                for mv in moves_to_replay:
+                    if send_move_to_engine(self.engine, mv) != "MOVE_OK":
+                        raise RuntimeError(f"Failed replaying move {mv} on resume.")
+                board, moves, status, turn = get_position(self.engine)
+            if gen != self._game_generation or self.closing or self.aivai_paused:
+                return
+            self.process_ai_turn(board, moves, status, turn, gen=gen)
+        except Exception as exc:
+            if not self.closing and gen == self._game_generation:
+                self.root.after(0, lambda err=str(exc): self._handle_move_error("AI Resume Error", err))
+
+    def _begin_variation_at(self, anchor_idx):
+        if not self.position_history or not (0 <= anchor_idx < len(self.position_history)):
+            return False
+        snap = dict(self.position_history[anchor_idx])
+        if snap["status"] in GAME_OVER_STATUSES:
+            return False
+        self._stop_autoplay()
+        self._cancel_animation()
+        self.variation_mode = True
+        self.variation_anchor = anchor_idx
+        self.variation_moves = []
+        self.variation_san = []
+        self.variation_snapshots = [snap]
+        self.variation_view_idx = 0
+        self.selected_square = None
+        self.selected_moves = []
+        return True
+
     def toggle_variation_mode(self):
         if self.engine_busy or self.review_busy or not self.position_history:
             return
@@ -1642,19 +1749,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
 
         anchor = self.view_index if 0 <= self.view_index < len(self.position_history) else len(self.position_history) - 1
-        snap = self.position_history[anchor]
-        if snap["status"] in GAME_OVER_STATUSES:
+        if not self._begin_variation_at(anchor):
             return
-        self._stop_autoplay()
-        self._cancel_animation()
-        self.variation_mode = True
-        self.variation_anchor = anchor
-        self.variation_moves = []
-        self.variation_san = []
-        self.variation_snapshots = [dict(snap)]
-        self.variation_view_idx = 0
-        self.selected_square = None
-        self.selected_moves = []
         self.engine_busy = True
         self._update_controls()
         threading.Thread(
@@ -2287,7 +2383,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             bg=t["accent_blue"],
             activebackground=t["accent_primary_hover"],
         )
-        self.resign_button.configure(bg=t["accent_red"])
+        if self.game_mode != MODE_AIVAI:
+            self.resign_button.configure(bg=t["accent_red"])
 
         for menu_btn in (self.time_menu, self.side_menu, self.difficulty_menu):
             menu_btn.configure(bg=t["btn_bg"], fg=t["text"], activebackground=t["btn_active"])
@@ -2324,6 +2421,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.root.bind("<KeyPress-F>", lambda _e: self._shortcut_allowed() and self.flip_board())
         self.root.bind("<KeyPress-h>", lambda _e: self._shortcut_allowed() and self.request_hint())
         self.root.bind("<KeyPress-H>", lambda _e: self._shortcut_allowed() and self.request_hint())
+        self.root.bind("<space>", lambda _e: self._shortcut_allowed() and self.game_mode == MODE_AIVAI and self.toggle_aivai_pause())
         self.root.bind("<KeyPress-m>", lambda _e: self._shortcut_allowed() and self.toggle_sound())
         self.root.bind("<KeyPress-M>", lambda _e: self._shortcut_allowed() and self.toggle_sound())
         self.root.bind("<Escape>", lambda _e: self._shortcut_allowed() and self._clear_board_annotations())
@@ -2654,6 +2752,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         if self.closing:
             return
         self._cancel_animation()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_saved = True  # Imported PGN shouldn't re-create duplicate history entries
         self.game_mode = MODE_PVP
         self.board_flipped = False
@@ -2760,6 +2860,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._stop_autoplay()
         self._exit_variation_if_active()
         self._close_lan_session()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_saved = False
         self._game_generation += 1
         self.puzzle_feedback = ""
@@ -2972,6 +3074,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._stop_autoplay()
         self._exit_variation_if_active()
         self._close_lan_session()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_saved = False
         self._game_generation += 1
         self.puzzle_feedback = ""
@@ -3363,29 +3467,93 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             else "disabled"
         )
 
-        can_resign = (
-            not self.engine_busy
-            and not self.animating
-            and not self.variation_mode
-            and bool(self.board)
-            and self.is_viewing_live()
-            and self.game_status not in GAME_OVER_STATUSES
-            and self.game_mode in (MODE_PVAI, MODE_PVP, MODE_LAN)
-        )
-        self.resign_button.config(
-            state="normal" if can_resign else "disabled"
-        )
-        can_draw = can_resign and (self.game_mode in (MODE_PVP, MODE_LAN))
-        self.draw_button.config(
-            state="normal" if can_draw else "disabled"
-        )
+        if self.game_mode == MODE_AIVAI:
+            aivai_active = (
+                bool(self.board)
+                and self.game_status not in GAME_OVER_STATUSES
+            )
+            if not self.aivai_paused:
+                self.resign_button.config(
+                    text="⏸ Stop AI",
+                    bg="#D97706",
+                    activebackground="#B45309",
+                    fg="#FFFFFF",
+                    disabledforeground="#FDE68A",
+                    command=self.toggle_aivai_pause,
+                    state="normal" if aivai_active else "disabled",
+                )
+                self.draw_button.config(
+                    text="↩ Original",
+                    bg=self.theme["btn_bg"],
+                    fg=self.theme["text"],
+                    command=self.return_to_aivai_stop,
+                    state="disabled",
+                )
+            else:
+                can_orig = (
+                    not self.engine_busy
+                    and (
+                        self.variation_mode
+                        or (self.aivai_stop_index is not None and self.view_index != self.aivai_stop_index)
+                    )
+                )
+                self.resign_button.config(
+                    text="▶ Resume AI",
+                    bg=self.theme["accent_green"],
+                    activebackground="#047857",
+                    fg="#FFFFFF",
+                    disabledforeground="#A7F3D0",
+                    command=self.toggle_aivai_pause,
+                    state="normal" if (aivai_active and not self.engine_busy) else "disabled",
+                )
+                self.draw_button.config(
+                    text="↩ Original",
+                    bg=self.theme["accent_badge_bg"] if can_orig else self.theme["btn_bg"],
+                    fg=self.theme["accent_badge_fg"] if can_orig else self.theme["text"],
+                    command=self.return_to_aivai_stop,
+                    state="normal" if can_orig else "disabled",
+                )
+        else:
+            can_resign = (
+                not self.engine_busy
+                and not self.animating
+                and not self.variation_mode
+                and bool(self.board)
+                and self.is_viewing_live()
+                and self.game_status not in GAME_OVER_STATUSES
+                and self.game_mode in (MODE_PVAI, MODE_PVP, MODE_LAN)
+            )
+            self.resign_button.config(
+                text="🏳 Resign",
+                bg=self.theme["accent_red"],
+                activebackground="#B91C1C",
+                fg="#FFFFFF",
+                disabledforeground="#FCA5A5",
+                command=self.resign_game,
+                state="normal" if can_resign else "disabled"
+            )
+            can_draw = can_resign and (self.game_mode in (MODE_PVP, MODE_LAN))
+            self.draw_button.config(
+                text="½ Draw",
+                bg=self.theme["btn_bg"],
+                fg=self.theme["text"],
+                activebackground=self.theme["btn_active"],
+                command=self.offer_draw,
+                state="normal" if can_draw else "disabled"
+            )
+
         can_hint = (
             not self.engine_busy
             and not self.animating
             and bool(self.board)
-            and (self.is_viewing_live() or self.variation_mode)
+            and (
+                self.is_viewing_live()
+                or self.variation_mode
+                or (self.game_mode == MODE_AIVAI and self.aivai_paused)
+            )
             and self.game_status not in GAME_OVER_STATUSES
-            and self.game_mode not in (MODE_AIVAI, MODE_LAN)
+            and (self.game_mode != MODE_AIVAI or self.aivai_paused)
+            and self.game_mode != MODE_LAN
         )
         self.hint_button.config(
             state="normal" if can_hint else "disabled"
@@ -3661,6 +3829,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         if self.animating:
             self._cancel_animation()
         if self.variation_mode:
+            return (
+                self.game_status not in GAME_OVER_STATUSES
+                and bool(self.board)
+            )
+        if self.game_mode == MODE_AIVAI and self.aivai_paused:
             return (
                 self.game_status not in GAME_OVER_STATUSES
                 and bool(self.board)
@@ -4009,6 +4182,16 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 self.play_variation_move(move)
             return
 
+        if self.game_mode == MODE_AIVAI and self.aivai_paused:
+            anchor = (
+                self.view_index
+                if (0 <= self.view_index < len(self.position_history))
+                else (self.aivai_stop_index or 0)
+            )
+            if self._begin_variation_at(anchor):
+                self.play_variation_move(move)
+            return
+
         if (
             not self.is_viewing_live()
             or self.game_status in GAME_OVER_STATUSES
@@ -4149,6 +4332,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 not self.closing
                 and active_gen == self._game_generation
                 and self.game_mode in (MODE_PVAI, MODE_AIVAI)
+                and (self.game_mode != MODE_AIVAI or not self.aivai_paused)
                 and status not in GAME_OVER_STATUSES
             ):
                 board_before = [row[:] for row in board]
@@ -4239,6 +4423,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 anim_pair = (ai_move[:2], ai_move[2:4]) if len(ai_move) >= 4 else None
                 loop_next = (
                     self.game_mode == MODE_AIVAI
+                    and not self.aivai_paused
                     and status not in GAME_OVER_STATUSES
                 )
 
@@ -4481,6 +4666,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
         self._cancel_animation()
         self._exit_variation_if_active()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_saved = True
         self.game_mode = MODE_PUZZLE
         self.human_color = HUMAN_COLOR_WHITE if turn == "WHITE" else HUMAN_COLOR_BLACK
@@ -4665,6 +4852,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.game_status = snapshot["status"]
         self.white_turn = snapshot["white_turn"]
         self.last_move = snapshot["last_move"]
+        if "legal_moves" in snapshot:
+            self.legal_moves = list(snapshot["legal_moves"])
         self.captured_by_white = list(snapshot.get("captured_by_white", []))
         self.captured_by_black = list(snapshot.get("captured_by_black", []))
         self.hint_move = None
@@ -4889,6 +5078,9 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
         self._stop_autoplay()
         self._cancel_animation()
+        if self.game_mode == MODE_AIVAI and self.aivai_paused and self.aivai_stop_index is not None:
+            self.return_to_aivai_stop()
+            return
         if self.variation_mode:
             self._exit_variation_if_active()
             self._apply_view_index(len(self.position_history) - 1)
@@ -4938,6 +5130,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._stop_autoplay()
         self._exit_variation_if_active()
         self._close_lan_session()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_generation += 1
         self.engine_busy = True
         self._update_controls()
@@ -5029,6 +5223,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._stop_autoplay()
         self._exit_variation_if_active()
         self._close_lan_session()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._game_saved = False
         self.puzzle_feedback = ""
         self.hint_moves = []
@@ -5132,7 +5328,13 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
         if self.variation_mode:
             side = "White" if self.white_turn else "Black"
-            turn_text = f"🌿 What-If Variation (Move {self.variation_anchor or 0}) — {side} to move"
+            if self.game_mode == MODE_AIVAI and self.aivai_paused:
+                turn_text = (
+                    f"🌿 Exploring ({len(self.variation_moves)} moves from #{self.variation_anchor or 0}) "
+                    f"— {side} · Click ↩ Original to return"
+                )
+            else:
+                turn_text = f"🌿 What-If Variation (Move {self.variation_anchor or 0}) — {side} to move"
             status_color = "#34D399"
         elif not viewing_live:
             turn_text = (
@@ -5146,7 +5348,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 self.white_turn,
                 self.engine_busy,
                 game_mode=self.game_mode,
-                human_color=self.human_color
+                human_color=self.human_color,
+                aivai_paused=self.aivai_paused,
             )
             if self.blindfold_mode and self.game_status not in GAME_OVER_STATUSES:
                 turn_text += "  [Blindfold]"
