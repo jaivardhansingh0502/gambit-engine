@@ -1,11 +1,6 @@
 name: Deploy Mobile PWA to GitHub Pages
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - "mobile/**"
-      - ".github/workflows/deploy-mobile-pages.yml"
   workflow_dispatch:
 
 permissions:
