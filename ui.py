@@ -482,38 +482,54 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.pvai_mode_btn = tk.Button(
             self.mode_switch_frame,
             text="Player vs AI",
-            font=("Segoe UI", 9, "bold"),
+            font=("Segoe UI", 8, "bold"),
             relief="flat",
             bd=0,
+            padx=3,
             pady=5,
             cursor="hand2",
             command=lambda: self.select_mode_from_sidebar(MODE_PVAI)
         )
-        self.pvai_mode_btn.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self.pvai_mode_btn.pack(side="left", fill="x", expand=True, padx=(0, 2))
 
         self.pvp_mode_btn = tk.Button(
             self.mode_switch_frame,
             text="Player vs Player",
-            font=("Segoe UI", 9, "bold"),
+            font=("Segoe UI", 8, "bold"),
             relief="flat",
             bd=0,
+            padx=3,
             pady=5,
             cursor="hand2",
             command=lambda: self.select_mode_from_sidebar(MODE_PVP)
         )
-        self.pvp_mode_btn.pack(side="left", fill="x", expand=True, padx=3)
+        self.pvp_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
+
+        self.aivai_mode_btn = tk.Button(
+            self.mode_switch_frame,
+            text="🤖 AI vs AI",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            padx=3,
+            pady=5,
+            cursor="hand2",
+            command=lambda: self.select_mode_from_sidebar(MODE_AIVAI)
+        )
+        self.aivai_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
 
         self.puzzle_mode_btn = tk.Button(
             self.mode_switch_frame,
             text="🧩 Puzzles",
-            font=("Segoe UI", 9, "bold"),
+            font=("Segoe UI", 8, "bold"),
             relief="flat",
             bd=0,
+            padx=3,
             pady=5,
             cursor="hand2",
             command=lambda: self.select_mode_from_sidebar(MODE_PUZZLE)
         )
-        self.puzzle_mode_btn.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self.puzzle_mode_btn.pack(side="left", fill="x", expand=True, padx=(2, 0))
 
         # ---- Clocks Card ----
         self.clock_frame = tk.Frame(
@@ -3135,6 +3151,12 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             bg=t["accent_green"] if self.game_mode == MODE_PVP else t["btn_bg"],
             fg="#FFFFFF" if self.game_mode == MODE_PVP else t["muted"],
         )
+        if hasattr(self, "aivai_mode_btn"):
+            is_ai2 = (self.game_mode == MODE_AIVAI)
+            self.aivai_mode_btn.config(
+                bg="#7C3AED" if is_ai2 else t["btn_bg"],
+                fg="#FFFFFF" if is_ai2 else t["muted"],
+            )
         if hasattr(self, "puzzle_mode_btn"):
             is_pz = (self.game_mode == MODE_PUZZLE)
             self.puzzle_mode_btn.config(
@@ -3164,6 +3186,9 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
     def set_game_mode(self, mode):
         if mode not in GAME_MODE_LABELS:
             return
+        self._exit_variation_if_active()
+        self.aivai_paused = False
+        self.aivai_stop_index = None
         self._apply_game_config(
             mode,
             self.human_color,
@@ -3449,6 +3474,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.new_game_button.config(state=state)
         self.pvai_mode_btn.config(state=state)
         self.pvp_mode_btn.config(state=state)
+        if hasattr(self, "aivai_mode_btn"):
+            self.aivai_mode_btn.config(state=state)
         if hasattr(self, "puzzle_mode_btn"):
             self.puzzle_mode_btn.config(state=state)
         self.time_menu.config(state=state)
