@@ -17,7 +17,14 @@ from chess_utils import (
     load_saved_games,
 )
 from drills import generate_coord_target
-from lan_net import DEFAULT_LAN_PORT, get_local_ip_addresses, parse_lan_address
+from lan_net import (
+    DEFAULT_LAN_PORT,
+    discover_lan_hosts,
+    get_local_ip_addresses,
+    is_link_local_ip,
+    list_serial_ports,
+    parse_lan_address,
+)
 from themes import (
     BOARD_THEMES,
     GAME_MODE_LABELS,
@@ -408,34 +415,50 @@ class UIDialogsMixin:
         self._in_modal = True
         self._stop_clock()
         ips = get_local_ip_addresses()
+        cable_ips = [ip for ip in ips if is_link_local_ip(ip)]
+        lan_ips = [ip for ip in ips if not is_link_local_ip(ip)]
+        ip_summary = []
+        if cable_ips:
+            ip_summary.append(f"⚡ USB4/TB Cable: {cable_ips[0]}")
+        if lan_ips:
+            ip_summary.append(f"LAN: {lan_ips[0]}")
+        if not ip_summary:
+            ip_summary.append("127.0.0.1")
+
+        serial_ports = list_serial_ports()
+        discovered_peers = []
+
         try:
             dialog = tk.Toplevel(self.root)
-            dialog.title("LAN / Peer-to-Peer Multiplayer")
+            dialog.title("Direct Cable (USB-C / Thunderbolt) & LAN 1v1")
             dialog.resizable(False, False)
             dialog.configure(bg=t["sidebar"])
             dialog.transient(self.root)
             dialog.grab_set()
 
             tk.Label(
-                dialog, text="🌐 LAN Multiplayer", font=("Segoe UI", 13, "bold"),
+                dialog, text="🔌 Direct Cable / LAN 1v1", font=("Segoe UI", 13, "bold"),
                 fg=t["text"], bg=t["sidebar"], padx=20
-            ).pack(pady=(14, 4))
+            ).pack(pady=(12, 2))
 
             tk.Label(
                 dialog,
-                text="Play 1v1 on the same Wi-Fi/LAN without any external server.",
-                font=("Segoe UI", 9), fg=t["muted"], bg=t["sidebar"], padx=20
+                text=(
+                    "USB4/Thunderbolt Type-C cables link two laptops automatically (Scan below).\n"
+                    "Standard USB-C ports require a USB-C Serial/UART bridge (COM), USB-C Ethernet, or Hotspot."
+                ),
+                font=("Segoe UI", 8), fg=t["muted"], bg=t["sidebar"], justify="center", padx=18
             ).pack(pady=(0, 8))
 
             # Host panel
-            host_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
-            host_card.pack(fill="x", padx=20, pady=(0, 10))
+            host_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            host_card.pack(fill="x", padx=20, pady=(0, 8))
             tk.Label(
-                host_card, text="Host a Game", font=("Segoe UI", 10, "bold"),
+                host_card, text="Host Game (TCP / USB4-Thunderbolt / LAN)", font=("Segoe UI", 10, "bold"),
                 fg=t["accent_soft"], bg=t["card"]
             ).pack(anchor="w")
             tk.Label(
-                host_card, text=f"Your LAN IP: {', '.join(ips[:2])}", font=("Consolas", 9),
+                host_card, text="   ·   ".join(ip_summary), font=("Consolas", 9),
                 fg=t["muted"], bg=t["card"]
             ).pack(anchor="w", pady=(2, 6))
 
@@ -443,9 +466,9 @@ class UIDialogsMixin:
             h_row.pack(fill="x")
             tk.Label(h_row, text="Port:", font=("Segoe UI", 9), fg=t["text"], bg=t["card"]).pack(side="left")
             port_var = tk.StringVar(value=str(DEFAULT_LAN_PORT))
-            tk.Entry(h_row, textvariable=port_var, width=8, font=("Consolas", 9), bg=t["list_bg"], fg=t["text"], relief="flat", bd=4).pack(side="left", padx=(6, 12))
+            tk.Entry(h_row, textvariable=port_var, width=7, font=("Consolas", 9), bg=t["list_bg"], fg=t["text"], relief="flat", bd=4).pack(side="left", padx=(6, 10))
             host_side_var = tk.StringVar(value="White")
-            tk.OptionMenu(h_row, host_side_var, "White", "Black", "Random").pack(side="left", padx=(0, 8))
+            tk.OptionMenu(h_row, host_side_var, "White", "Black", "Random").pack(side="left", padx=(0, 6))
             host_960_var = tk.BooleanVar(value=False)
             tk.Checkbutton(
                 h_row, text="Chess960", variable=host_960_var, font=("Segoe UI", 8, "bold"),
@@ -467,24 +490,77 @@ class UIDialogsMixin:
                 )
 
             tk.Button(
-                host_card, text="Start Hosting & Wait for Peer", font=("Segoe UI", 10, "bold"),
+                host_card, text="Start Hosting & Broadcast Presence", font=("Segoe UI", 9, "bold"),
                 bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
                 command=do_host
-            ).pack(fill="x", pady=(8, 0))
+            ).pack(fill="x", pady=(6, 0))
 
-            # Join panel
-            join_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
-            join_card.pack(fill="x", padx=20, pady=(0, 10))
+            # Join / Auto-Discovery panel
+            join_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            join_card.pack(fill="x", padx=20, pady=(0, 8))
+            j_hdr = tk.Frame(join_card, bg=t["card"])
+            j_hdr.pack(fill="x")
             tk.Label(
-                join_card, text="Join a Hosted Game", font=("Segoe UI", 10, "bold"),
+                j_hdr, text="Join Hosted Game (Auto-Scan or IP)", font=("Segoe UI", 10, "bold"),
                 fg=t["accent_soft"], bg=t["card"]
-            ).pack(anchor="w")
+            ).pack(side="left")
 
-            addr_var = tk.StringVar(value=f"127.0.0.1:{DEFAULT_LAN_PORT}")
+            peer_list = tk.Listbox(
+                join_card, height=3, font=("Consolas", 9),
+                bg=t["list_bg"], fg=t["text"], selectbackground=t["accent_blue"],
+                selectforeground="#FFFFFF", bd=0, highlightthickness=1, highlightbackground=t["border"]
+            )
+            peer_list.pack(fill="x", pady=(6, 6))
+            peer_list.insert(tk.END, "  Scanning cable / LAN for Gambit hosts...")
+
+            default_connect = f"{(cable_ips[0] if cable_ips else '127.0.0.1')}:{DEFAULT_LAN_PORT}"
+            addr_var = tk.StringVar(value=default_connect)
+
+            def on_select_peer(_evt=None):
+                sel = peer_list.curselection()
+                if sel and sel[0] < len(discovered_peers):
+                    item = discovered_peers[sel[0]]
+                    addr_var.set(f"{item['ip']}:{item['port']}")
+
+            peer_list.bind("<<ListboxSelect>>", on_select_peer)
+
+            def run_scan():
+                if not dialog.winfo_exists():
+                    return
+                peer_list.delete(0, tk.END)
+                peer_list.insert(tk.END, "  Scanning cable / LAN...")
+
+                def _worker():
+                    peers = discover_lan_hosts(timeout=0.9)
+                    if not dialog.winfo_exists():
+                        return
+
+                    def _apply():
+                        discovered_peers.clear()
+                        discovered_peers.extend(peers)
+                        peer_list.delete(0, tk.END)
+                        if not peers:
+                            peer_list.insert(tk.END, "  No host auto-discovered yet — type IP below or retry Scan.")
+                        else:
+                            for idx, peer in enumerate(peers):
+                                tag = "⚡ Cable" if peer["link_local"] else "🌐 LAN"
+                                peer_list.insert(tk.END, f" {tag} | {peer['host_name']} ({peer['ip']}:{peer['port']})")
+                            addr_var.set(f"{peers[0]['ip']}:{peers[0]['port']}")
+
+                    dialog.after(0, _apply)
+
+                threading.Thread(target=_worker, daemon=True).start()
+
+            tk.Button(
+                j_hdr, text="🔍 Scan Cable / LAN", font=("Segoe UI", 8, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=8, pady=2,
+                cursor="hand2", command=run_scan
+            ).pack(side="right")
+
             tk.Entry(
-                join_card, textvariable=addr_var, width=32, font=("Consolas", 10),
+                join_card, textvariable=addr_var, width=34, font=("Consolas", 10),
                 bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
-            ).pack(fill="x", pady=(6, 6))
+            ).pack(fill="x", pady=(0, 6))
 
             def do_join():
                 try:
@@ -496,19 +572,76 @@ class UIDialogsMixin:
                 self.join_lan_game(h, p)
 
             tk.Button(
-                join_card, text="Connect & Play", font=("Segoe UI", 10, "bold"),
+                join_card, text="Connect & Play", font=("Segoe UI", 9, "bold"),
                 bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
                 command=do_join
             ).pack(fill="x")
+
+            # Serial / USB-C COM Bridge panel
+            ser_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            ser_card.pack(fill="x", padx=20, pady=(0, 8))
+            tk.Label(
+                ser_card, text="USB-C Serial / UART Bridge (COM Port)", font=("Segoe UI", 9, "bold"),
+                fg=t["accent_soft"], bg=t["card"]
+            ).pack(anchor="w")
+
+            ser_row = tk.Frame(ser_card, bg=t["card"])
+            ser_row.pack(fill="x", pady=(4, 0))
+            port_choices = serial_ports or ["No COM ports detected"]
+            ser_var = tk.StringVar(value=port_choices[0])
+            ser_menu = tk.OptionMenu(ser_row, ser_var, *port_choices)
+            ser_menu.config(font=("Consolas", 8), bg=t["btn_bg"], fg=t["text"], highlightthickness=0, bd=0)
+            ser_menu.pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+            def refresh_com():
+                ports_now = list_serial_ports() or ["No COM ports detected"]
+                menu = ser_menu["menu"]
+                menu.delete(0, tk.END)
+                for p in ports_now:
+                    menu.add_command(label=p, command=lambda val=p: ser_var.set(val))
+                ser_var.set(ports_now[0])
+
+            def do_ser(as_host):
+                chosen_p = ser_var.get().strip()
+                if not chosen_p or chosen_p.startswith("No COM"):
+                    messagebox.showinfo("No COM Port", "Plug in a USB-C Serial / UART bridge adapter first, then click Refresh.", parent=dialog)
+                    return
+                dialog.destroy()
+                if as_host:
+                    self.start_serial_host(
+                        chosen_p,
+                        host_side=host_side_var.get(),
+                        time_control=self.time_control_name,
+                        chess960=bool(host_960_var.get()),
+                    )
+                else:
+                    self.join_serial_game(chosen_p)
+
+            tk.Button(
+                ser_row, text="⟳", font=("Segoe UI", 8, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=6, pady=3, cursor="hand2",
+                command=refresh_com
+            ).pack(side="left", padx=2)
+            tk.Button(
+                ser_row, text="Host COM", font=("Segoe UI", 8, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
+                command=lambda: do_ser(True)
+            ).pack(side="left", padx=2)
+            tk.Button(
+                ser_row, text="Join COM", font=("Segoe UI", 8, "bold"),
+                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
+                command=lambda: do_ser(False)
+            ).pack(side="left", padx=(2, 0))
 
             tk.Button(
                 dialog, text="Close", font=("Segoe UI", 9),
                 bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=5, cursor="hand2",
                 command=dialog.destroy
-            ).pack(fill="x", padx=20, pady=(0, 14))
+            ).pack(fill="x", padx=20, pady=(0, 12))
 
             dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
             _center_modal(self.root, dialog)
+            dialog.after(120, run_scan)
             dialog.lift()
             self.root.wait_window(dialog)
         finally:

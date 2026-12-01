@@ -37,7 +37,15 @@ from chess_utils import (
 
 
 from drills import generate_coord_target, get_training_deck
-from lan_net import LANSession, get_local_ip_addresses, parse_lan_address
+from lan_net import (
+    LANSession,
+    SerialSession,
+    discover_lan_hosts,
+    get_local_ip_addresses,
+    is_link_local_ip,
+    list_serial_ports,
+    parse_lan_address,
+)
 
 
 def empty_board():
@@ -351,7 +359,10 @@ class ChessUtilsTests(unittest.TestCase):
         srv = LANSession(on_message=on_host_msg)
         cli = LANSession(on_message=lambda m: guest_msgs.append(m))
         try:
-            port = srv.start_host(port=0, bind_ip="127.0.0.1")
+            port = srv.start_host(port=0, bind_ip="127.0.0.1", discovery_port=47299)
+            discovered = discover_lan_hosts(timeout=0.45, discovery_port=47299)
+            self.assertTrue(any(d["port"] == port for d in discovered), discovered)
+
             cli.connect("127.0.0.1", port=port, timeout=3.0)
             srv.send("HELLO", host_color="WHITE")
             cli.send("MOVE", uci="e2e4")
@@ -360,6 +371,36 @@ class ChessUtilsTests(unittest.TestCase):
         finally:
             cli.close()
             srv.close()
+
+        # 5. Link-local USB4/Thunderbolt IP detection, serial enumeration & pipe SerialSession JSON exchange
+        self.assertTrue(is_link_local_ip("169.254.18.42"))
+        self.assertFalse(is_link_local_ip("192.168.1.5"))
+        self.assertIsInstance(list_serial_ports(), list)
+
+        r_a, w_b = os.pipe()
+        r_b, w_a = os.pipe()
+        ser_msgs_a = []
+        ser_msgs_b = []
+        ser_evt = threading.Event()
+
+        def on_ser_b(m):
+            ser_msgs_b.append(m)
+            if m.get("type") == "MOVE":
+                ser_evt.set()
+
+        ser_a = SerialSession(on_message=lambda m: ser_msgs_a.append(m))
+        ser_b = SerialSession(on_message=on_ser_b)
+        try:
+            ser_a.open_pipe_fds(r_a, w_a, is_host=True, label="COM_TEST_A")
+            ser_b.open_pipe_fds(r_b, w_b, is_host=False, label="COM_TEST_B")
+            ser_b.send("HELLO_REQ")
+            ser_a.send("HELLO", host_color="WHITE")
+            ser_a.send("MOVE", uci="d2d4")
+            self.assertTrue(ser_evt.wait(timeout=3.0))
+            self.assertEqual(ser_msgs_b[-1]["uci"], "d2d4")
+        finally:
+            ser_a.close()
+            ser_b.close()
 
 
 if __name__ == "__main__":

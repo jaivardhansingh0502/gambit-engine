@@ -55,7 +55,7 @@ from evaluation import (
     evaluate_board,
     format_evaluation_summary,
 )
-from lan_net import DEFAULT_LAN_PORT, LANSession
+from lan_net import DEFAULT_LAN_PORT, LANSession, SerialSession
 from puzzles import PUZZLES
 from themes import (
     AI_DIFFICULTY_DEPTHS,
@@ -1409,59 +1409,23 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.lan_session = None
         self._lan_connected = False
         self._lan_waiting_port = None
+        self._lan_host_meta = None
         if sess is not None:
             sess.close()
 
-    def start_lan_host(self, port=DEFAULT_LAN_PORT, host_side="White", time_control="Untimed", chess960=False):
-        if self.engine_busy:
-            return
-        self._close_lan_session()
+    @staticmethod
+    def _resolve_host_color(host_side):
         if host_side == "Random":
-            import random as _rand
-            chosen_color = _rand.choice((HUMAN_COLOR_WHITE, HUMAN_COLOR_BLACK))
-        elif host_side == "Black":
-            chosen_color = HUMAN_COLOR_BLACK
-        else:
-            chosen_color = HUMAN_COLOR_WHITE
+            return random.choice((HUMAN_COLOR_WHITE, HUMAN_COLOR_BLACK))
+        if host_side == "Black":
+            return HUMAN_COLOR_BLACK
+        return HUMAN_COLOR_WHITE
 
-        init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
-
-        def on_conn(peer_addr):
-            if self.closing:
-                return
-            self.root.after(0, lambda pa=peer_addr: self._on_lan_connected(
-                True, chosen_color, time_control, init_fen, chess960, pa
-            ))
-
-        def on_msg(msg):
-            if not self.closing:
-                self.root.after(0, lambda m=msg: self._on_lan_message(m))
-
-        def on_disc(reason):
-            if not self.closing:
-                self.root.after(0, lambda r=reason: self._on_lan_disconnect(r))
-
-        sess = LANSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
-        try:
-            bound = sess.start_host(port=port)
-        except Exception as exc:
-            sess.close()
-            messagebox.showerror("LAN Host Error", f"Failed to listen on port {port}:\n{exc}")
-            return
-
-        self.lan_session = sess
-        self._lan_waiting_port = bound
-        self.mode_label.config(text=f"LAN: Waiting on port {bound}...")
-
-    def join_lan_game(self, host, port=DEFAULT_LAN_PORT):
-        if self.engine_busy:
-            return
-        self._close_lan_session()
-
+    def _make_lan_callbacks(self, is_host, host_color, time_control, init_fen, chess960):
         def on_conn(peer_addr):
             if not self.closing:
                 self.root.after(0, lambda pa=peer_addr: self._on_lan_connected(
-                    False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False, pa
+                    is_host, host_color, time_control, init_fen, chess960, pa
                 ))
 
         def on_msg(msg):
@@ -1472,6 +1436,45 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             if not self.closing:
                 self.root.after(0, lambda r=reason: self._on_lan_disconnect(r))
 
+        return on_conn, on_msg, on_disc
+
+    def start_lan_host(self, port=DEFAULT_LAN_PORT, host_side="White", time_control="Untimed", chess960=False):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+        chosen_color = self._resolve_host_color(host_side)
+        init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
+        self._lan_host_meta = {
+            "host_color": chosen_color,
+            "time_control": time_control,
+            "initial_fen": init_fen,
+            "chess960": bool(chess960),
+        }
+
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            True, chosen_color, time_control, init_fen, chess960
+        )
+        sess = LANSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
+        try:
+            bound = sess.start_host(port=port, enable_discovery=True, chess960=chess960)
+        except Exception as exc:
+            sess.close()
+            messagebox.showerror("LAN Host Error", f"Failed to listen on port {port}:\n{exc}")
+            return
+
+        self.lan_session = sess
+        self._lan_waiting_port = bound
+        self.mode_label.config(text=f"Cable/LAN: Waiting on port {bound}...")
+
+    def join_lan_game(self, host, port=DEFAULT_LAN_PORT):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+        self._lan_host_meta = None
+
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False
+        )
         sess = LANSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
         try:
             sess.connect(host, port=port, timeout=6.0)
@@ -1480,6 +1483,46 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             messagebox.showerror("LAN Connect Error", f"Could not connect to {host}:{port}:\n{exc}")
             return
         self.lan_session = sess
+
+    def start_serial_host(self, port_name, host_side="White", time_control="Untimed", chess960=False, baudrate=115200):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+        chosen_color = self._resolve_host_color(host_side)
+        init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
+        self._lan_host_meta = {
+            "host_color": chosen_color,
+            "time_control": time_control,
+            "initial_fen": init_fen,
+            "chess960": bool(chess960),
+        }
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            True, chosen_color, time_control, init_fen, chess960
+        )
+        sess = SerialSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
+        self.lan_session = sess
+        try:
+            sess.open_port(port_name, baudrate=baudrate, is_host=True)
+        except Exception as exc:
+            self._close_lan_session()
+            messagebox.showerror("Serial Cable Error", f"Could not open {port_name}:\n{exc}")
+
+    def join_serial_game(self, port_name, baudrate=115200):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+        self._lan_host_meta = None
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False
+        )
+        sess = SerialSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
+        self.lan_session = sess
+        try:
+            sess.open_port(port_name, baudrate=baudrate, is_host=False)
+            sess.send("HELLO_REQ")
+        except Exception as exc:
+            self._close_lan_session()
+            messagebox.showerror("Serial Cable Error", f"Could not open {port_name}:\n{exc}")
 
     def _on_lan_connected(self, is_host, local_color, time_control, initial_fen, chess960, peer_addr):
         self._lan_connected = True
@@ -1495,7 +1538,9 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 )
             self._start_lan_board(local_color, time_control, initial_fen)
         else:
-            self.mode_label.config(text=f"LAN: Connected ({peer_addr}), syncing...")
+            self.mode_label.config(text=f"Cable/LAN: Connected ({peer_addr}), syncing...")
+            if isinstance(self.lan_session, SerialSession):
+                self.lan_session.send("HELLO_REQ")
 
     def _start_lan_board(self, local_color, time_control, initial_fen):
         self._stop_clock()
@@ -1543,6 +1588,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         if self.closing:
             return
         mtype = msg.get("type")
+        if mtype == "HELLO_REQ":
+            meta = getattr(self, "_lan_host_meta", None)
+            if meta and self.lan_session and self.lan_session.connected:
+                self.lan_session.send("HELLO", **meta)
+            return
         if mtype == "HELLO":
             host_color = msg.get("host_color", HUMAN_COLOR_WHITE)
             guest_color = HUMAN_COLOR_BLACK if host_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE

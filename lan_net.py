@@ -1,33 +1,55 @@
-"""Lightweight LAN / peer-to-peer TCP/JSON transport for Gambit Chess."""
+"""Direct USB-C / Thunderbolt / LAN TCP & Serial peer-to-peer transport for Gambit Chess."""
 
+import glob
 import json
+import os
 import socket
+import sys
 import threading
+import time
+
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+    import winreg
+else:
+    import select
+    import termios
 
 
 DEFAULT_LAN_PORT = 47291
+DISCOVERY_PORT = 47292
+DISCOVERY_PROBE = b"GAMBIT_DISCOVER_V1"
 
 
 def get_local_ip_addresses():
-    """Return likely LAN IPv4 addresses for display to a hosting player."""
+    """Return likely IPv4 addresses (Wi-Fi/LAN and USB4/Thunderbolt 169.254.x.x)."""
     ips = []
+
+    def _add(ip):
+        if ip and "." in ip and not ip.startswith("127.") and ip not in ips:
+            ips.append(ip)
+
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.connect(("192.0.2.1", 80))
-            ip = sock.getsockname()[0]
-            if ip and not ip.startswith("127."):
-                ips.append(ip)
+            _add(sock.getsockname()[0])
         finally:
             sock.close()
     except Exception:
         pass
 
     try:
-        host_ips = socket.gethostbyname_ex(socket.gethostname())[2]
-        for ip in host_ips:
-            if "." in ip and not ip.startswith("127.") and ip not in ips:
-                ips.append(ip)
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            _add(info[4][0])
+    except Exception:
+        pass
+
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            _add(ip)
     except Exception:
         pass
 
@@ -36,8 +58,67 @@ def get_local_ip_addresses():
     return ips
 
 
+def is_link_local_ip(ip):
+    """Return True if IPv4 address is APIPA/link-local (169.254.x.x, typical of USB4/Thunderbolt P2P)."""
+    return str(ip or "").startswith("169.254.")
+
+
+def _broadcast_targets():
+    targets = {"255.255.255.255", "169.254.255.255"}
+    for ip in get_local_ip_addresses():
+        parts = ip.split(".")
+        if len(parts) == 4:
+            targets.add(f"{parts[0]}.{parts[1]}.{parts[2]}.255")
+    return list(targets)
+
+
+def discover_lan_hosts(timeout=1.1, discovery_port=DISCOVERY_PORT):
+    """Broadcast UDP discovery packets to find hosting Gambit peers on USB4/Thunderbolt or LAN."""
+    found = {}
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.settimeout(0.18)
+        for target in _broadcast_targets() + ["127.0.0.1"]:
+            try:
+                sock.sendto(DISCOVERY_PROBE, (target, int(discovery_port)))
+            except OSError:
+                pass
+
+        deadline = time.monotonic() + float(timeout)
+        while time.monotonic() < deadline:
+            try:
+                data, addr = sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                info = json.loads(data.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(info, dict) or info.get("app") != "GambitChess":
+                continue
+            tcp_port = int(info.get("port", DEFAULT_LAN_PORT))
+            sender_ip = addr[0]
+            key = (sender_ip, tcp_port)
+            found[key] = {
+                "host_name": str(info.get("host") or sender_ip),
+                "ip": sender_ip,
+                "port": tcp_port,
+                "link_local": is_link_local_ip(sender_ip),
+                "chess960": bool(info.get("chess960", False)),
+            }
+    finally:
+        sock.close()
+    return sorted(
+        found.values(),
+        key=lambda item: (not item["link_local"], item["host_name"], item["ip"]),
+    )
+
+
 def parse_lan_address(text, default_port=DEFAULT_LAN_PORT):
-    """Parse 'host[:port]' or IPv4 address strings into (host, port)."""
+    """Parse 'host[:port]' or IPv4/hostname strings into (host, port)."""
     raw = str(text or "").strip()
     if not raw:
         raise ValueError("Host address is required.")
@@ -55,8 +136,40 @@ def parse_lan_address(text, default_port=DEFAULT_LAN_PORT):
     return host, port
 
 
+def list_serial_ports():
+    """List available serial / USB-C UART bridge ports on Windows, macOS, or Linux."""
+    ports = []
+    if os.name == "nt":
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM"
+            ) as key:
+                idx = 0
+                while True:
+                    try:
+                        _, val, _ = winreg.EnumValue(key, idx)
+                        if isinstance(val, str) and val not in ports:
+                            ports.append(val)
+                        idx += 1
+                    except OSError:
+                        break
+        except OSError:
+            pass
+    elif sys.platform == "darwin":
+        for pat in ("/dev/cu.usb*", "/dev/cu.SLAB*", "/dev/cu.wchusb*", "/dev/cu.*"):
+            for match in sorted(glob.glob(pat)):
+                if "Bluetooth" not in match and match not in ports:
+                    ports.append(match)
+    else:
+        for pat in ("/dev/ttyUSB*", "/dev/ttyACM*", "/dev/ttyS*"):
+            for match in sorted(glob.glob(pat)):
+                if match not in ports:
+                    ports.append(match)
+    return sorted(ports)
+
+
 class LANSession:
-    """Bidirectional newline-delimited JSON TCP session (host or client)."""
+    """Bidirectional newline-delimited JSON TCP session with UDP discovery support."""
 
     def __init__(self, on_message=None, on_connect=None, on_disconnect=None):
         self.on_message = on_message
@@ -64,18 +177,27 @@ class LANSession:
         self.on_disconnect = on_disconnect
         self._server_sock = None
         self._peer_sock = None
+        self._discovery_sock = None
         self._send_lock = threading.Lock()
         self._closed = False
         self.is_host = False
         self.bound_port = None
         self.peer_address = None
+        self._discovery_meta = {}
 
     @property
     def connected(self):
         return (self._peer_sock is not None) and (not self._closed)
 
-    def start_host(self, port=DEFAULT_LAN_PORT, bind_ip="0.0.0.0"):
-        """Bind TCP server socket and accept one remote peer in the background."""
+    def start_host(
+        self,
+        port=DEFAULT_LAN_PORT,
+        bind_ip="0.0.0.0",
+        enable_discovery=True,
+        discovery_port=DISCOVERY_PORT,
+        chess960=False,
+    ):
+        """Bind TCP server socket, answer UDP discovery probes, and accept a peer."""
         self.close()
         self._closed = False
         self.is_host = True
@@ -87,9 +209,55 @@ class LANSession:
         srv.settimeout(0.5)
         self._server_sock = srv
         self.bound_port = srv.getsockname()[1]
+        self._discovery_meta = {
+            "app": "GambitChess",
+            "host": socket.gethostname(),
+            "port": self.bound_port,
+            "chess960": bool(chess960),
+        }
+
+        if enable_discovery:
+            self._start_discovery_responder(discovery_port)
 
         threading.Thread(target=self._accept_loop, daemon=True).start()
         return self.bound_port
+
+    def _start_discovery_responder(self, discovery_port):
+        try:
+            dsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            dsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            dsock.bind(("", int(discovery_port)))
+            dsock.settimeout(0.5)
+            self._discovery_sock = dsock
+        except OSError:
+            self._discovery_sock = None
+            return
+
+        def _loop():
+            reply = json.dumps(self._discovery_meta, separators=(",", ":")).encode("utf-8")
+            while not self._closed and self._server_sock is not None and self._discovery_sock is not None:
+                try:
+                    data, addr = self._discovery_sock.recvfrom(1024)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                if data.strip() == DISCOVERY_PROBE:
+                    try:
+                        self._discovery_sock.sendto(reply, addr)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=_loop, daemon=True).start()
+
+    def _stop_discovery(self):
+        dsock = self._discovery_sock
+        self._discovery_sock = None
+        if dsock is not None:
+            try:
+                dsock.close()
+            except OSError:
+                pass
 
     def _accept_loop(self):
         while not self._closed and self._server_sock is not None:
@@ -103,6 +271,7 @@ class LANSession:
             conn.settimeout(0.5)
             self._peer_sock = conn
             self.peer_address = f"{addr[0]}:{addr[1]}"
+            self._stop_discovery()
             try:
                 self._server_sock.close()
             except OSError:
@@ -181,8 +350,9 @@ class LANSession:
                 return False
 
     def close(self):
-        """Close active server and peer sockets safely."""
+        """Close active discovery, server, and peer sockets safely."""
         self._closed = True
+        self._stop_discovery()
         for sock in (self._peer_sock, self._server_sock):
             if sock is not None:
                 try:
@@ -191,4 +361,272 @@ class LANSession:
                     pass
         self._peer_sock = None
         self._server_sock = None
+        self.peer_address = None
+
+
+if os.name == "nt":
+    class _DCB(ctypes.Structure):
+        _fields_ = [
+            ("DCBlength", wintypes.DWORD),
+            ("BaudRate", wintypes.DWORD),
+            ("fBits", wintypes.DWORD),
+            ("wReserved", wintypes.WORD),
+            ("XonLim", wintypes.WORD),
+            ("XoffLim", wintypes.WORD),
+            ("ByteSize", ctypes.c_ubyte),
+            ("Parity", ctypes.c_ubyte),
+            ("StopBits", ctypes.c_ubyte),
+            ("XonChar", ctypes.c_char),
+            ("XoffChar", ctypes.c_char),
+            ("ErrorChar", ctypes.c_char),
+            ("EofChar", ctypes.c_char),
+            ("EvtChar", ctypes.c_char),
+            ("wReserved1", wintypes.WORD),
+        ]
+
+    class _COMMTIMEOUTS(ctypes.Structure):
+        _fields_ = [
+            ("ReadIntervalTimeout", wintypes.DWORD),
+            ("ReadTotalTimeoutMultiplier", wintypes.DWORD),
+            ("ReadTotalTimeoutConstant", wintypes.DWORD),
+            ("WriteTotalTimeoutMultiplier", wintypes.DWORD),
+            ("WriteTotalTimeoutConstant", wintypes.DWORD),
+        ]
+
+
+class SerialSession:
+    """Stdlib USB-C Serial / UART (COM port or /dev/tty*) JSON session matching LANSession."""
+
+    def __init__(self, on_message=None, on_connect=None, on_disconnect=None):
+        self.on_message = on_message
+        self.on_connect = on_connect
+        self.on_disconnect = on_disconnect
+        self._send_lock = threading.Lock()
+        self._closed = False
+        self._connected = False
+        self._handle = None
+        self._fd = None
+        self._recv_thread = None
+        self._read_fn = None
+        self._write_fn = None
+        self._close_fn = None
+        self.is_host = False
+        self.peer_address = None
+
+    @property
+    def connected(self):
+        return self._connected and (not self._closed)
+
+    def open_port(self, port_name, baudrate=115200, is_host=False):
+        """Open a hardware COM / TTY serial bridge port using pure OS APIs."""
+        self.close()
+        self._closed = False
+        self.is_host = bool(is_host)
+        port_name = str(port_name or "").strip()
+        if not port_name:
+            raise ValueError("Serial port name is required.")
+
+        if os.name == "nt":
+            k32 = ctypes.windll.kernel32
+            dev_path = port_name if port_name.startswith("\\\\.\\") else f"\\\\.\\{port_name}"
+            INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+            h = k32.CreateFileW(dev_path, 0x80000000 | 0x40000000, 0, None, 3, 0, None)
+            if h == INVALID_HANDLE_VALUE or not h:
+                raise OSError(f"Cannot open serial port {port_name}")
+
+            dcb = _DCB()
+            dcb.DCBlength = ctypes.sizeof(_DCB)
+            if not k32.GetCommState(h, ctypes.byref(dcb)):
+                k32.CloseHandle(h)
+                raise OSError(f"GetCommState failed for {port_name}")
+            dcb.BaudRate = int(baudrate)
+            dcb.ByteSize = 8
+            dcb.Parity = 0
+            dcb.StopBits = 0
+            if not k32.SetCommState(h, ctypes.byref(dcb)):
+                k32.CloseHandle(h)
+                raise OSError(f"SetCommState failed for {port_name}")
+
+            timeouts = _COMMTIMEOUTS(50, 0, 150, 0, 1000)
+            k32.SetCommTimeouts(h, ctypes.byref(timeouts))
+            self._handle = h
+
+            def _win_read():
+                buf = ctypes.create_string_buffer(2048)
+                n_read = wintypes.DWORD(0)
+                ok = k32.ReadFile(h, buf, 2048, ctypes.byref(n_read), None)
+                if not ok:
+                    raise OSError("Serial ReadFile error")
+                return None if n_read.value == 0 else buf.raw[: n_read.value]
+
+            def _win_write(data):
+                n_written = wintypes.DWORD(0)
+                buf = ctypes.create_string_buffer(data, len(data))
+                if not k32.WriteFile(h, buf, len(data), ctypes.byref(n_written), None):
+                    raise OSError("Serial WriteFile error")
+
+            def _win_close():
+                if self._handle is not None:
+                    k32.CloseHandle(self._handle)
+                    self._handle = None
+
+            self._read_fn = _win_read
+            self._write_fn = _win_write
+            self._close_fn = _win_close
+        else:
+            fd = os.open(port_name, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            try:
+                attrs = termios.tcgetattr(fd)
+                baud_const = getattr(termios, f"B{int(baudrate)}", termios.B115200)
+                attrs[0] &= ~(termios.IGNBRK | termios.BRKINT | termios.PARMRK | termios.ISTRIP | termios.INLCR | termios.IGNCR | termios.ICRNL | termios.IXON)
+                attrs[1] &= ~termios.OPOST
+                attrs[2] &= ~(termios.CSIZE | termios.PARENB)
+                attrs[2] |= termios.CS8 | termios.CREAD | termios.CLOCAL
+                attrs[3] &= ~(termios.ECHO | termios.ECHONL | termios.ICANON | termios.ISIG | termios.IEXTEN)
+                attrs[4] = baud_const
+                attrs[5] = baud_const
+                termios.tcsetattr(fd, termios.TCSANOW, attrs)
+            except Exception:
+                os.close(fd)
+                raise
+
+            self._fd = fd
+
+            def _posix_read():
+                rlist, _, _ = select.select([fd], [], [], 0.25)
+                if not rlist:
+                    return None
+                return os.read(fd, 2048)
+
+            def _posix_write(data):
+                view = memoryview(data)
+                while view:
+                    wrote = os.write(fd, view)
+                    view = view[wrote:]
+
+            def _posix_close():
+                if self._fd is not None:
+                    os.close(self._fd)
+                    self._fd = None
+
+            self._read_fn = _posix_read
+            self._write_fn = _posix_write
+            self._close_fn = _posix_close
+
+        self._connected = True
+        self.peer_address = f"Serial:{port_name}"
+        if self.on_connect:
+            self.on_connect(self.peer_address)
+        self._recv_thread = threading.Thread(target=self._recv_loop, daemon=True)
+        self._recv_thread.start()
+        return port_name
+
+    def open_pipe_fds(self, read_fd, write_fd, is_host=False, label="Pipe"):
+        """Attach raw non-blocking file descriptors safely across Windows and POSIX."""
+        self.close()
+        self._closed = False
+        self.is_host = bool(is_host)
+
+        if os.name == "nt":
+            k32 = ctypes.windll.kernel32
+            pipe_h = msvcrt.get_osfhandle(read_fd)
+
+            def _p_read():
+                avail = wintypes.DWORD(0)
+                ok = k32.PeekNamedPipe(pipe_h, None, 0, None, ctypes.byref(avail), None)
+                if not ok:
+                    return b""
+                if avail.value == 0:
+                    time.sleep(0.02)
+                    return None
+                return os.read(read_fd, min(4096, avail.value))
+        else:
+            def _p_read():
+                rlist, _, _ = select.select([read_fd], [], [], 0.05)
+                if not rlist:
+                    return None
+                return os.read(read_fd, 4096)
+
+        def _p_write(data):
+            os.write(write_fd, data)
+
+        def _p_close():
+            for d in (write_fd, read_fd):
+                try:
+                    os.close(d)
+                except OSError:
+                    pass
+
+        self._read_fn = _p_read
+        self._write_fn = _p_write
+        self._close_fn = _p_close
+        self._connected = True
+        self.peer_address = label
+        if self.on_connect:
+            self.on_connect(self.peer_address)
+        self._recv_thread = threading.Thread(target=self._recv_loop, daemon=True)
+        self._recv_thread.start()
+
+    def _recv_loop(self):
+        buffer = b""
+        reason = "Serial closed"
+        while not self._closed:
+            try:
+                chunk = self._read_fn()
+            except OSError as exc:
+                reason = str(exc) or "Serial disconnected"
+                break
+            if chunk is None:
+                continue
+            if chunk == b"":
+                reason = "Peer disconnected"
+                break
+            buffer += chunk
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                text = line.decode("utf-8", errors="replace").strip()
+                if not text:
+                    continue
+                try:
+                    payload = json.loads(text)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(payload, dict) and self.on_message:
+                    self.on_message(payload)
+
+        was_closed = self._closed
+        self._connected = False
+        if not was_closed and self.on_disconnect:
+            self.on_disconnect(reason)
+
+    def send(self, msg_type, **fields):
+        """Send a JSON packet over the serial link."""
+        if not self.connected or self._write_fn is None:
+            return False
+        payload = {"type": msg_type, **fields}
+        raw = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        with self._send_lock:
+            try:
+                self._write_fn(raw)
+                return True
+            except OSError:
+                return False
+
+    def close(self):
+        """Stop reader thread safely before closing underlying serial/pipe handles."""
+        self._closed = True
+        self._connected = False
+        thr = self._recv_thread
+        self._recv_thread = None
+        if thr is not None and thr.is_alive() and thr is not threading.current_thread():
+            thr.join(timeout=0.5)
+        fn = self._close_fn
+        self._close_fn = None
+        if fn is not None:
+            try:
+                fn()
+            except OSError:
+                pass
+        self._read_fn = None
+        self._write_fn = None
         self.peer_address = None

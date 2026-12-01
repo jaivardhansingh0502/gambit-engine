@@ -561,6 +561,25 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile ui.py themes.py ui_board.py tests/test_ui_logic.py` — Passed.
 - `1280x680` layout check (`fit_ok=True`, `sidebar_w=386`, `mode_w=352`, `autoplay_w=56`, `whatif_w=70`, `hdr_end=352`, `title_overlap=False`) — Passed.
 - `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 21.653s)**.
+- **Commits:** `edb422f`, `0f812b0`.
+
+---
+
+## Milestone 24: Direct Cable (USB4 / Thunderbolt & USB-C Serial Bridge) + Sidebar AI vs AI Button
+
+### Implemented Features
+1. **Direct Sidebar `AI vs AI` Mode Button (`ui.py`):**
+   - Added `🤖 AI vs AI` directly alongside `Player vs AI`, `Player vs Player`, and `🧩 Puzzles` in `mode_switch_frame` (`1280x680` fit verified without overlap).
+2. **Zero-Config USB4 / Thunderbolt Type-C P2P Auto-Discovery (`lan_net.py`, `ui_dialogs.py`, `ui.py`):**
+   - Enhanced `get_local_ip_addresses()` + `is_link_local_ip()` to surface `169.254.x.x` USB4 / Thunderbolt P2P bridge interfaces alongside Wi-Fi/LAN IPs.
+   - Added UDP broadcast/link-local beacon & `discover_lan_hosts()` scanner on port `47292` inside `LANSession.start_host()` and `open_lan_dialog()` (`🔍 Scan Cable / LAN`), eliminating manual IP entry when two laptops connect via Thunderbolt / USB4 Type-C or LAN.
+3. **Pure-Stdlib USB-C Serial / UART Bridge (`SerialSession` in `lan_net.py`, `ui_dialogs.py`, `ui.py`):**
+   - Implemented `list_serial_ports()` (Windows `winreg` `SERIALCOMM`, macOS `/dev/cu.usb*`, Linux `/dev/ttyUSB*`/`/dev/ttyACM*`) and `SerialSession` over Win32 `kernel32` COM APIs (`ctypes`) / POSIX `termios`, matching `LANSession` with `HELLO_REQ` order-independent handshake so two machines can also link over USB-C Serial/UART bridge adapters (`Host COM` / `Join COM`).
+
+### Verification
+- `python -m py_compile lan_net.py ui.py ui_dialogs.py tests/test_chess_utils.py` — Passed.
+- `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 19.352s)**, including loopback UDP auto-discovery (`discover_lan_hosts()`), `169.254.x.x` link-local detection, and bidirectional `SerialSession` pipe JSON roundtrips.
+
 
 
 
