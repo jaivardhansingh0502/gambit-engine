@@ -82,6 +82,7 @@ def package_app(target_os, skip_compile=False, universal_mac=True):
 
     ico_path = os.path.join(ROOT_DIR, "assets", "gambit.ico")
     generate_app_icon(ico_path)
+    mobile_dir = os.path.join(ROOT_DIR, "mobile")
 
     sep = ";" if sys.platform.startswith("win") else ":"
     pyi_cmd = [
@@ -98,6 +99,8 @@ def package_app(target_os, skip_compile=False, universal_mac=True):
         "--add-data",
         f"{ico_path}{sep}assets",
     ]
+    if os.path.isdir(mobile_dir):
+        pyi_cmd.extend(["--add-data", f"{mobile_dir}{sep}mobile"])
     if target_os == "windows":
         pyi_cmd.extend(["--onefile", "--icon", ico_path])
     else:
@@ -109,6 +112,7 @@ def package_app(target_os, skip_compile=False, universal_mac=True):
         "drills",
         "evaluation",
         "lan_net",
+        "mobile_server",
         "puzzles",
         "themes",
         "ui_analysis",

@@ -82,3 +82,6 @@ Testing/
 
 __pycache__/
 *.pyc
+node_modules/
+android/
+package-lock.json

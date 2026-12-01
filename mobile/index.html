@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D9488" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gambit Chess" />
+  <title>Gambit Chess — Mobile</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Install PWA Prompt (shown when installable) -->
+    <div id="installBanner" class="install-banner hidden">
+      <span id="installBannerText">Install Gambit Chess on your Home Screen for offline play.</span>
+      <div style="display:flex;gap:6px;">
+        <button id="btnInstallApp" class="primary">📲 Install</button>
+        <button id="btnDismissInstall">✕</button>
+      </div>
+    </div>
+
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span style="font-size:1.3rem;">♟</span>
+        <div>
+          <div class="brand-title">GAMBIT CHESS</div>
+          <div class="opening-text" id="openingBanner">Starting Position</div>
+        </div>
+      </div>
+      <div class="icon-actions">
+        <span class="status-pill" id="modeBadge">PvAI</span>
+        <button class="icon-btn" id="btnSoundToggle" title="Sound">🔊</button>
+        <button class="icon-btn" id="btnSettingsOpen" title="Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Mode Tabs -->
+    <nav class="mode-tabs" aria-label="Game modes">
+      <button class="mode-tab active" data-mode="PvAI">🤖 PvAI</button>
+      <button class="mode-tab" data-mode="PvP">👥 Pass&Play</button>
+      <button class="mode-tab" data-mode="WIFI">📶 Wi-Fi 1v1</button>
+      <button class="mode-tab" data-mode="AIvAI">⚡ AI vs AI</button>
+      <button class="mode-tab" data-mode="Puzzle">🎓 Train</button>
+    </nav>
+
+    <!-- Top Opponent Strip -->
+    <div class="player-strip" id="topPlayerStrip">
+      <div class="player-meta">
+        <span class="turn-dot"></span>
+        <span class="player-name" id="topPlayerName">Black (AI)</span>
+        <span class="captured-tray" id="topCaptured"></span>
+        <span class="adv-badge hidden" id="topAdvBadge"></span>
+      </div>
+      <div class="clock-box" id="topClock">∞</div>
+    </div>
+
+    <!-- Eval Bar + 8x8 Interactive Board -->
+    <section class="board-stage">
+      <div class="eval-bar-wrap" id="evalBarWrap">
+        <span class="eval-bar-label top" id="evalTopLbl"></span>
+        <div class="eval-bar-white" id="evalBarWhite"></div>
+        <span class="eval-bar-label bottom" id="evalBottomLbl">0.0</span>
+      </div>
+      <div class="board-wrap" id="boardWrap">
+        <div class="board-grid" id="boardGrid"></div>
+        <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
+    <!-- Bottom Player Strip -->
+    <div class="player-strip active" id="bottomPlayerStrip">
+      <div class="player-meta">
+        <span class="turn-dot"></span>
+        <span class="player-name" id="bottomPlayerName">White (You)</span>
+        <span class="captured-tray" id="bottomCaptured"></span>
+        <span class="adv-badge hidden" id="bottomAdvBadge"></span>
+      </div>
+      <div class="clock-box" id="bottomClock">∞</div>
+    </div>
+
+    <!-- Live Status & Action Bar -->
+    <section class="info-card">
+      <div class="status-row">
+        <div class="game-status-text" id="statusLabel">White to move</div>
+        <div class="eval-text" id="evalReadout">Equal: 0.0</div>
+      </div>
+
+      <!-- AI vs AI Pause / What-If / Restore Bar -->
+      <div class="aivai-bar" id="aiVsAiBar">
+        <button id="btnAiPause" class="primary">⏸ Pause AI</button>
+        <button id="btnWhatIf" disabled>🌿 Play What-If</button>
+        <button id="btnReturnOriginal" disabled>↩ Original Pos</button>
+      </div>
+
+      <!-- Quick Controls -->
+      <div class="action-grid">
+        <button id="btnHint">💡 Hint</button>
+        <button id="btnFlip">⇅ Flip</button>
+        <button id="btnBack">◀ Back</button>
+        <button id="btnNext">Next ▶</button>
+        <button id="btnLive">↺ Live</button>
+        <button id="btnNewGame" class="primary">✨ New</button>
+      </div>
+    </section>
+
+    <!-- Context Panel (Moves / Training / Wi-Fi 1v1 / Tools) -->
+    <section class="panel-card">
+      <div class="panel-tabs">
+        <button class="panel-tab active" data-panel="moves">📜 Moves</button>
+        <button class="panel-tab" data-panel="training">🎓 Training</button>
+        <button class="panel-tab" data-panel="wifi">📶 Wi-Fi 1v1</button>
+        <button class="panel-tab" data-panel="tools">🧰 PGN / Stats</button>
+      </div>
+
+      <!-- Moves Panel -->
+      <div id="panel-moves">
+        <div class="moves-strip" id="movesList"></div>
+        <div class="row-btns" style="margin-top:8px;">
+          <button id="btnResign" class="danger">🏳 Resign</button>
+          <button id="btnDraw">½ Draw</button>
+          <button id="btnAutoReplay">▶ Auto-Play</button>
+          <button id="btnChess960">🎲 Chess960</button>
+        </div>
+      </div>
+
+      <!-- Training Panel -->
+      <div id="panel-training" class="hidden">
+        <div class="form-grid">
+          <div class="field">
+            <label>Category</label>
+            <select id="trainCategory">
+              <option value="Tactics">Tactics (24)</option>
+              <option value="Endgames">Endgames (6)</option>
+              <option value="Openings">Openings (6)</option>
+              <option value="Coord">Coord Speed (60s)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Progress</label>
+            <div style="padding:7px 9px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:0.8rem;" id="trainStats">Solved: 0 | Streak: 0</div>
+          </div>
+        </div>
+        <div id="trainCard" style="margin-top:8px;font-size:0.84rem;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 10px;">
+          Select <strong>🎓 Train</strong> mode above or tap <strong>Start Training</strong>.
+        </div>
+        <div class="row-btns" style="margin-top:8px;">
+          <button id="btnTrainStart" class="primary">▶ Start / Retry</button>
+          <button id="btnTrainHint">💡 Solution</button>
+          <button id="btnTrainNext">Next ▶</button>
+        </div>
+      </div>
+
+      <!-- Wi-Fi / Hotspot 1v1 Panel -->
+      <div id="panel-wifi" class="hidden">
+        <div style="font-size:0.8rem;color:var(--muted);" id="wifiInfo">
+          Play 1v1 on two phones over the same Wi-Fi or mobile Hotspot (works when served via <code>mobile_server.py</code>).
+        </div>
+        <div class="form-grid" style="margin-top:8px;">
+          <div class="field">
+            <label>Room Code (4 chars)</label>
+            <input id="wifiRoomInput" maxlength="6" placeholder="e.g. ABCD" style="text-transform:uppercase;" />
+          </div>
+          <div class="field">
+            <label>Host Plays As</label>
+            <select id="wifiHostColor">
+              <option value="WHITE">White</option>
+              <option value="BLACK">Black</option>
+              <option value="RANDOM">Random</option>
+            </select>
+          </div>
+        </div>
+        <div class="row-btns" style="margin-top:8px;">
+          <button id="btnWifiHost" class="primary">🏠 Create Room</button>
+          <button id="btnWifiJoin" class="success">🔗 Join Room</button>
+          <button id="btnWifiLeave" class="danger">Disconnect</button>
+        </div>
+      </div>
+
+      <!-- Tools / PGN / FEN / Stats Panel -->
+      <div id="panel-tools" class="hidden">
+        <div class="row-btns">
+          <button id="btnCopyFen">📋 Copy FEN</button>
+          <button id="btnPasteFen">📥 Load FEN</button>
+          <button id="btnCopyPgn">📄 Copy PGN</button>
+          <button id="btnSavedGames">📚 Library (<span id="savedCountBadge">0</span>)</button>
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label>FEN / PGN Input</label>
+          <textarea id="fenPgnInput" rows="2" placeholder="Paste FEN string to load position..."></textarea>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Promotion Modal -->
+  <div id="promoModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-title">Promote Pawn</div>
+      <div class="promo-grid" id="promoChoices"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="modal-title">Game & Theme Settings</div>
+        <button id="btnSettingsClose">✕</button>
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label>AI Level</label>
+          <select id="setDifficulty">
+            <option value="Easy (Depth 2)">Easy (Depth 2)</option>
+            <option value="Medium (Depth 4)">Medium (Depth 4)</option>
+            <option value="Hard (Depth 5)">Hard (Depth 5)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Time Control</label>
+          <select id="setTimeControl">
+            <option value="Untimed">Untimed</option>
+            <option value="Bullet (1+0)">Bullet (1+0)</option>
+            <option value="Blitz (3+2)">Blitz (3+2)</option>
+            <option value="Blitz (5+3)">Blitz (5+3)</option>
+            <option value="Rapid (10+0)">Rapid (10+0)</option>
+            <option value="Rapid (15+10)">Rapid (15+10)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Play As (PvAI)</label>
+          <select id="setPlayAs">
+            <option value="WHITE">White</option>
+            <option value="BLACK">Black</option>
+            <option value="RANDOM">Random</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Piece Style</label>
+          <select id="setPieceStyle">
+            <option value="Vector Staunton">Vector Staunton</option>
+            <option value="Modern Minimal">Modern Minimal</option>
+            <option value="Classic Unicode">Classic Unicode</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Board Theme</label>
+          <select id="setBoardTheme">
+            <option value="Classic Green">Classic Green</option>
+            <option value="Walnut Wood">Walnut Wood</option>
+            <option value="Slate Blue">Slate Blue</option>
+            <option value="Tournament Charcoal">Tournament Charcoal</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>App Theme</label>
+          <select id="setUiTheme">
+            <option value="Obsidian Emerald">Obsidian Emerald</option>
+            <option value="Midnight Indigo">Midnight Indigo</option>
+            <option value="Warm Espresso">Warm Espresso</option>
+            <option value="Arctic Light">Arctic Light</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-btns">
+        <button id="btnToggleEvalBar">Eval Bar: ON</button>
+        <button id="btnToggleBlindfold">Blindfold: OFF</button>
+        <button id="btnToggleAutoFlip">PvP Auto-Flip: OFF</button>
+      </div>
+      <button id="btnApplySettings" class="primary">Apply & Close</button>
+    </div>
+  </div>
+
+  <!-- Saved Games / Stats Modal -->
+  <div id="libraryModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="modal-title">Saved Games & Stats</div>
+        <button id="btnLibraryClose">✕</button>
+      </div>
+      <div id="statsSummary" style="font-size:0.84rem;background:var(--bg);padding:8px 10px;border-radius:9px;border:1px solid var(--border);"></div>
+      <div id="savedGamesList" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+  </div>
+
+  <script src="./chess_engine.js"></script>
+  <script src="./puzzles_data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

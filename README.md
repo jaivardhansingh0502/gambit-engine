@@ -114,9 +114,15 @@ Chess/
 
 ## 🛠️ Build, Run, Package & Test
 
-### 1. Download Ready-to-Run Desktop Apps (Windows & macOS)
+### 1. Download Ready-to-Run Apps (Windows, macOS & Android APK)
 
-- **GitHub Actions Builds:** Every push to `main` (and version tag `v*`) automatically builds `GambitChess-Windows.zip` (`GambitChess.exe`) and `GambitChess-macOS` (`GambitChess.app` + `.dmg`) in the repository's **Actions** / **Releases** tab — no Python or compiler needed on the target laptop.
+- **GitHub Actions Builds:** Every push to `main` (and version tag `v*`) automatically builds `GambitChess-Windows.zip` (`GambitChess.exe`), `GambitChess-macOS` (`GambitChess.app` + `.dmg`), and `GambitChess-Android.apk` (Capacitor Android build) in the repository's **Actions** / **Releases** tab.
+
+### 1B. Mobile App (Android & iPhone PWA + Local Wi-Fi Play)
+
+- **Android APK:** Download `GambitChess-Android.apk` from the **Actions** / **Releases** tab and install directly on Android.
+- **iPhone & Android Offline PWA (Instant from Laptop):** Run `python mobile_server.py` (or click **`📱`** in Gambit Desktop) and open the printed `http://<your-ip>:8080` link in Chrome (Android) or Safari (iPhone), then tap **Install App** / **Add to Home Screen** — plays offline with Web Worker AI, touch drag-and-drop, 24 Puzzles, Drills, AI vs AI Pause/What-If, and Wi-Fi 1v1 Rooms.
+- **GitHub Pages:** `.github/workflows/deploy-mobile-pages.yml` deploys `mobile/` as an installable PWA when GitHub Pages is enabled in repository settings.
 
 ### 2. Build Standalone App Locally (Windows or macOS)
 
@@ -146,6 +152,6 @@ python -m unittest discover -s tests -v
 
 ## 📌 Current Status
 
-Gambit is playable end-to-end as Player vs AI (`White`/`Black`/`Random`), Player vs Player, **LAN Peer-to-Peer Multiplayer**, **Tactics Puzzles / Endgame Drills / Opening Repertoire / 60s Coordinate Trainer**, **AI vs AI**, and full **Chess960** desktop chess application powered by a Perft-verified, UCI-compatible C++17 search and rules engine (plus optional External UCI Engine support), backed by a 57-test `unittest` suite covering C++ rules/Perft/UCI/Multi-PV/mop-up/Chess960/drills/puzzles/LAN/FEN/draws, SAN/PGN import & export, vector pieces/blindfold/variations, evaluation, AI, and Tkinter GUI workflows. See [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for the milestone history.
+Gambit is playable end-to-end as Player vs AI (`White`/`Black`/`Random`), Player vs Player, **LAN Peer-to-Peer Multiplayer (Wi-Fi + USB4/Thunderbolt + Serial COM)**, **Mobile PWA + Android APK (`mobile/`, `mobile_server.py`)**, **Tactics Puzzles / Endgame Drills / Opening Repertoire / 60s Coordinate Trainer**, **AI vs AI (with Pause/What-If/Return)**, and full **Chess960** desktop & mobile chess application backed by a 60-test `unittest` suite covering C++ rules/Perft/UCI/Multi-PV/mop-up/Chess960/drills/puzzles/LAN/FEN/draws, SAN/PGN import & export, vector pieces/blindfold/variations, mobile JS engine/server relay, evaluation, AI, and Tkinter GUI workflows. See [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for the milestone history.
 
 ♟️ One move at a time.

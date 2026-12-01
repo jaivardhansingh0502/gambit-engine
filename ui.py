@@ -376,6 +376,23 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.library_button.pack(side="right", padx=(3, 0))
 
+        self.mobile_button = tk.Button(
+            self.title_row,
+            text="📱",
+            font=("Segoe UI", 9),
+            bg=self.theme["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=self.theme["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            padx=5,
+            pady=1,
+            cursor="hand2",
+            command=self.open_mobile_dialog
+        )
+        self.mobile_button.pack(side="right", padx=(3, 0))
+
         self.sound_button = tk.Button(
             self.title_row,
             text="🔊" if self.sound_enabled else "🔇",
@@ -2415,6 +2432,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self.fen_button,
             self.pgn_button,
             self.library_button,
+            self.mobile_button,
             self.sound_button,
             self.theme_button,
             self.back_button,

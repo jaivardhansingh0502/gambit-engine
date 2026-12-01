@@ -1,0 +1,9 @@
+{
+  "appId": "com.gambitchess.app",
+  "appName": "Gambit Chess",
+  "webDir": "mobile",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#0D1012"
+  }
+}

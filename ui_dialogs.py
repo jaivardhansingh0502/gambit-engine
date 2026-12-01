@@ -891,3 +891,144 @@ class UIDialogsMixin:
             self.root.wait_window(dialog)
         finally:
             self._in_modal = False
+
+    def open_mobile_dialog(self):
+        """Launch and share the installable Gambit Chess Mobile Web App (PWA) over Wi-Fi / Hotspot."""
+        if getattr(self, "_in_modal", False):
+            return
+        self._in_modal = True
+        try:
+            from mobile_server import start_mobile_server
+
+            if not getattr(self, "_mobile_server", None):
+                try:
+                    srv, port, _ = start_mobile_server(port=8080)
+                except OSError:
+                    srv, port, _ = start_mobile_server(port=0)
+                self._mobile_server = srv
+                self._mobile_port = port
+
+            port = self._mobile_port
+            ips = get_local_ip_addresses()
+            urls = [f"http://{ip}:{port}" for ip in ips] or [f"http://127.0.0.1:{port}"]
+
+            t = self.theme
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Play on Mobile (Android & iPhone)")
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+            dialog.resizable(False, False)
+
+            tk.Label(
+                dialog,
+                text="📱 Gambit Chess Mobile App",
+                font=("Segoe UI", 13, "bold"),
+                fg=t["text"],
+                bg=t["sidebar"],
+                padx=22,
+                pady=10,
+            ).pack(anchor="w")
+
+            tk.Label(
+                dialog,
+                text=(
+                    "1. Connect your phone & laptop to the same Wi-Fi or Phone Hotspot.\n"
+                    "2. Open one of the URLs below on Chrome (Android) or Safari (iPhone).\n"
+                    "3. Tap 'Install' / 'Add to Home Screen' for offline full-screen play!\n"
+                    "Also hosts local Wi-Fi 1v1 rooms while Gambit Desktop stays open."
+                ),
+                font=("Segoe UI", 9),
+                fg=t["muted"],
+                bg=t["sidebar"],
+                justify="left",
+                padx=22,
+            ).pack(anchor="w", pady=(0, 8))
+
+            url_box = tk.Frame(dialog, bg=t["card"], highlightbackground=t["border"], highlightthickness=1, padx=12, pady=10)
+            url_box.pack(fill="x", padx=22, pady=(0, 10))
+            for u in urls:
+                tk.Label(
+                    url_box,
+                    text=u,
+                    font=("Consolas", 11, "bold"),
+                    fg=t["accent_soft"],
+                    bg=t["card"],
+                    anchor="w",
+                ).pack(fill="x", pady=2)
+
+            btns = tk.Frame(dialog, bg=t["sidebar"], padx=22)
+            btns.pack(fill="x", pady=(0, 14))
+
+            def copy_primary():
+                self.root.clipboard_clear()
+                self.root.clipboard_append(urls[0])
+                self.status_label.config(text=f"Copied Mobile URL: {urls[0]}")
+
+            def stop_srv():
+                srv = getattr(self, "_mobile_server", None)
+                if srv:
+                    try:
+                        srv.shutdown()
+                        srv.server_close()
+                    except Exception:
+                        pass
+                    self._mobile_server = None
+                    self._mobile_port = None
+                dialog.destroy()
+
+            tk.Button(
+                btns,
+                text="📋 Copy Phone URL",
+                font=("Segoe UI", 9, "bold"),
+                bg=t["accent_blue"],
+                fg="#FFFFFF",
+                relief="flat",
+                bd=0,
+                pady=6,
+                cursor="hand2",
+                command=copy_primary,
+            ).pack(fill="x", pady=(0, 6))
+            tk.Button(
+                btns,
+                text="🌐 Preview on This PC",
+                font=("Segoe UI", 9),
+                bg=t["btn_bg"],
+                fg=t["text"],
+                relief="flat",
+                bd=0,
+                pady=5,
+                cursor="hand2",
+                command=lambda: webbrowser.open(f"http://127.0.0.1:{port}"),
+            ).pack(fill="x", pady=(0, 6))
+            tk.Button(
+                btns,
+                text="Keep Running & Close",
+                font=("Segoe UI", 9),
+                bg=t["btn_bg"],
+                fg=t["text"],
+                relief="flat",
+                bd=0,
+                pady=5,
+                cursor="hand2",
+                command=dialog.destroy,
+            ).pack(fill="x", pady=(0, 6))
+            tk.Button(
+                btns,
+                text="Stop Mobile Server",
+                font=("Segoe UI", 9),
+                bg=t["accent_red"],
+                fg="#FFFFFF",
+                relief="flat",
+                bd=0,
+                pady=5,
+                cursor="hand2",
+                command=stop_srv,
+            ).pack(fill="x")
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False

@@ -580,6 +580,25 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile lan_net.py ui.py ui_dialogs.py tests/test_chess_utils.py` — Passed.
 - `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 19.352s)**, including loopback UDP auto-discovery (`discover_lan_hosts()`), `169.254.x.x` link-local detection, and bidirectional `SerialSession` pipe JSON roundtrips.
 
+---
+
+## Milestone 25: Mobile App (Installable Offline PWA, Local Wi-Fi Server & Android APK CI)
+
+### Implemented Features
+1. **Touch-First Offline Mobile Web App / PWA (`mobile/`):**
+   - Created standalone chess engine + Web Worker search (`mobile/chess_engine.js`, `mobile/ai_worker.js`, `mobile/puzzles_data.js`) supporting legal move generation, castling, en passant, promotion, threefold/50-move/insufficient draws, Chess960, Negamax PVS + Quiescence + Zobrist TT + Opening Book, and all 36 Training Challenges (24 Tactics Puzzles + 6 Endgame Drills + 6 Opening Drills + 60s Coordinate Speed Quiz).
+   - Built responsive mobile UI (`mobile/index.html`, `mobile/styles.css`, `mobile/app.js`) featuring sculpted SVG Staunton / Modern Minimal / Classic Unicode pieces, tap + pointer drag-and-drop, Web Audio synthesized wood sounds, 4 board & 4 UI themes, clocks, Top-3 Hint arrows, AI vs AI Pause / Play What-If / Return to Original Position, PGN/FEN tools, Saved Games & W-L-D stats, Service Worker (`mobile/sw.js`), `manifest.json`, and generated PNG app icons (`mobile/icons/`).
+2. **Local Phone Server & Wi-Fi 1v1 Room Relay (`mobile_server.py`, `ui.py`, `ui_dialogs.py`, `build_app.py`):**
+   - Added pure-stdlib `mobile_server.py` serving `mobile/` over `0.0.0.0:8080` alongside `/api/room/create`, `/api/room/join`, `/api/room/move`, and `/api/room/state` for two phones on the same Wi-Fi/hotspot.
+   - Added `📱` header launcher button (`open_mobile_dialog()` in `ui_dialogs.py`) and bundled `mobile/` + `mobile_server` inside `build_app.py`.
+3. **Android APK & GitHub Pages Workflows (`package.json`, `capacitor.config.json`, `.github/workflows/`):**
+   - Configured Capacitor Android CI build (`build-android` in `.github/workflows/build-releases.yml` outputting `GambitChess-Android.apk`) and `.github/workflows/deploy-mobile-pages.yml` for GitHub Pages PWA deployment.
+
+### Verification
+- `python -m py_compile mobile_server.py build_app.py ui.py ui_dialogs.py tests/test_mobile.py` — Passed.
+- `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 20.072s)**, including Node.js engine/36-puzzle legal-sequence checks and `mobile_server.py` HTTP + room relay integration tests.
+
+
 
 
 

@@ -1,0 +1,16 @@
+{
+  "name": "gambit-chess-mobile",
+  "version": "2.0.0",
+  "description": "Gambit Chess mobile app (PWA + Capacitor Android)",
+  "private": true,
+  "scripts": {
+    "serve": "python mobile_server.py"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}
