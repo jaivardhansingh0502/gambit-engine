@@ -84,4 +84,5 @@ __pycache__/
 *.pyc
 node_modules/
 android/
+ios/
 package-lock.json

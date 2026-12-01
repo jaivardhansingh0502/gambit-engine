@@ -137,3 +137,59 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/GambitChess-Android.apk
+
+  build-ios:
+    name: Build (iOS IPA Unsigned)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Capacitor & Generate iOS Project
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build Unsigned iOS IPA (for AltStore / Sideloadly / Xcode)
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            BUILD_TARGET="-workspace ios/App/App.xcworkspace"
+          else
+            BUILD_TARGET="-project ios/App/App.xcodeproj"
+          fi
+          xcodebuild \
+            $BUILD_TARGET \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+          mkdir -p dist/Payload
+          APP_PATH=$(find build_ios/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Found iOS .app: $APP_PATH"
+          cp -R "$APP_PATH" dist/Payload/
+          (cd dist && zip -qr GambitChess-iOS.ipa Payload && rm -rf Payload)
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GambitChess-iOS
+          path: dist/GambitChess-iOS.ipa
+          retention-days: 90
+
+      - name: Attach iOS IPA to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/GambitChess-iOS.ipa
