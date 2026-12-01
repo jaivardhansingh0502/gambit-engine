@@ -1,5 +1,6 @@
 #include "Board.h"
 #include "Evaluation.h"
+#include <algorithm>
 #include <iostream>
 #include <cstdlib>
 #include <string>
@@ -77,6 +78,13 @@ void Board :: initializeBoard()
     lastMoveWasDoublePawn = false;
     halfmoveClock = 0;
     fullmoveNumber = 1;
+    chess960 = false;
+    whiteKingHomeCol = 4;
+    blackKingHomeCol = 4;
+    whiteKingsideRookCol = 7;
+    whiteQueensideRookCol = 0;
+    blackKingsideRookCol = 7;
+    blackQueensideRookCol = 0;
 }
 
 
@@ -302,99 +310,11 @@ void Board::displayBoard()
 
 
         // =========================
-        // WHITE KING SIDE CASTLING
+        // CASTLING (STANDARD & CHESS960)
         // =========================
 
-        if(piece == 'K' &&
-        startRow == 7 && startCol == 4 &&
-        endRow == 7 && endCol == 6)
+        if(executeCastling(move, true))
         {
-            board[7][4] = ' ';
-            board[7][6] = 'K';
-
-            board[7][7] = ' ';
-            board[7][5] = 'R';
-
-            whiteKingMoved = true;
-            whiteKingsideRookMoved = true;
-            lastMoveWasDoublePawn = false;
-            halfmoveClock++;
-
-            whiteTurn = !whiteTurn;
-            return;
-        }
-
-
-        // =========================
-        // WHITE QUEEN SIDE CASTLING
-        // =========================
-
-        if(piece == 'K' &&
-        startRow == 7 && startCol == 4 &&
-        endRow == 7 && endCol == 2)
-        {
-            board[7][4] = ' ';
-            board[7][2] = 'K';
-
-            board[7][0] = ' ';
-            board[7][3] = 'R';
-
-            whiteKingMoved = true;
-            whiteQueensideRookMoved = true;
-            lastMoveWasDoublePawn = false;
-            halfmoveClock++;
-
-            whiteTurn = !whiteTurn;
-            return;
-        }
-
-
-        // =========================
-        // BLACK KING SIDE CASTLING
-        // =========================
-
-        if(piece == 'k' &&
-        startRow == 0 && startCol == 4 &&
-        endRow == 0 && endCol == 6)
-        {
-            board[0][4] = ' ';
-            board[0][6] = 'k';
-
-            board[0][7] = ' ';
-            board[0][5] = 'r';
-
-            blackKingMoved = true;
-            blackKingsideRookMoved = true;
-            lastMoveWasDoublePawn = false;
-            halfmoveClock++;
-            fullmoveNumber++;
-
-            whiteTurn = !whiteTurn;
-            return;
-        }
-
-
-        // =========================
-        // BLACK QUEEN SIDE CASTLING
-        // =========================
-
-        if(piece == 'k' &&
-        startRow == 0 && startCol == 4 &&
-        endRow == 0 && endCol == 2)
-        {
-            board[0][4] = ' ';
-            board[0][2] = 'k';
-
-            board[0][0] = ' ';
-            board[0][3] = 'r';
-
-            blackKingMoved = true;
-            blackQueensideRookMoved = true;
-            lastMoveWasDoublePawn = false;
-            halfmoveClock++;
-            fullmoveNumber++;
-
-            whiteTurn = !whiteTurn;
             return;
         }
 
@@ -548,12 +468,12 @@ void Board::displayBoard()
 
         if(piece == 'R')
         {
-            if(startRow == 7 && startCol == 7)
+            if(startRow == 7 && startCol == whiteKingsideRookCol)
             {
                 whiteKingsideRookMoved = true;
             }
 
-            if(startRow == 7 && startCol == 0)
+            if(startRow == 7 && startCol == whiteQueensideRookCol)
             {
                 whiteQueensideRookMoved = true;
             }
@@ -561,22 +481,22 @@ void Board::displayBoard()
 
         if(piece == 'r')
         {
-            if(startRow == 0 && startCol == 7)
+            if(startRow == 0 && startCol == blackKingsideRookCol)
             {
                 blackKingsideRookMoved = true;
             }
 
-            if(startRow == 0 && startCol == 0)
+            if(startRow == 0 && startCol == blackQueensideRookCol)
             {
                 blackQueensideRookMoved = true;
             }
         }
 
         // Mark castling rook lost if captured on starting corner
-        if(endRow == 7 && endCol == 7) whiteKingsideRookMoved = true;
-        if(endRow == 7 && endCol == 0) whiteQueensideRookMoved = true;
-        if(endRow == 0 && endCol == 7) blackKingsideRookMoved = true;
-        if(endRow == 0 && endCol == 0) blackQueensideRookMoved = true;
+        if(endRow == 7 && endCol == whiteKingsideRookCol) whiteKingsideRookMoved = true;
+        if(endRow == 7 && endCol == whiteQueensideRookCol) whiteQueensideRookMoved = true;
+        if(endRow == 0 && endCol == blackKingsideRookCol) blackKingsideRookMoved = true;
+        if(endRow == 0 && endCol == blackQueensideRookCol) blackQueensideRookMoved = true;
 
 
         // =========================
@@ -628,6 +548,12 @@ bool Board :: isValid(Move move)
         {
             return false ;
         }
+    }
+
+    // Chess960 castling uses king-captures-own-rook notation; validate before self-capture check
+    if((startPiece == 'K' || startPiece == 'k') && isValidCastling(move, whiteTurn))
+    {
+        return true;
     }
 
     // Cannot capture your own piece
@@ -3203,12 +3129,18 @@ bool Board :: hasLegalMoves(bool whiteTurn)
                 {
                     char destination = board[newRow][newCol];
 
-                    // Don't capture own piece
-                    if(whiteTurn && destination >= 'A' && destination <= 'Z')
-                        continue;
-
-                    if(!whiteTurn && destination >= 'a' && destination <= 'z')
-                        continue;
+                    // Don't capture own piece (except Chess960 king-onto-rook castling)
+                    bool isFriendly = (whiteTurn && destination >= 'A' && destination <= 'Z')
+                        || (!whiteTurn && destination >= 'a' && destination <= 'z');
+                    if(isFriendly)
+                    {
+                        bool potential960Castle = chess960
+                            && (piece == (whiteTurn ? 'K' : 'k'))
+                            && (destination == (whiteTurn ? 'R' : 'r'))
+                            && (newRow == i);
+                        if(!potential960Castle)
+                            continue;
+                    }
 
                     // Convert board position to chess notation
                     string from;
@@ -3226,6 +3158,11 @@ bool Board :: hasLegalMoves(bool whiteTurn)
                     if(!isValid(move))
                     {
                         continue ;
+                    }
+
+                    if((piece == 'K' || piece == 'k') && isValidCastling(move, whiteTurn))
+                    {
+                        return true;
                     }
 
                     // Temporary Move
@@ -3265,258 +3202,197 @@ bool Board::isStalemate(bool whiteTurn)
 }
 
 
-bool Board :: isValidCastling(Move move , bool whiteTurn)
+bool Board :: resolveCastlingMove(
+    Move move,
+    bool isWhiteTurn,
+    bool& isKingside,
+    int& homeRow,
+    int& kingFromCol,
+    int& rookFromCol,
+    int& kingToCol,
+    int& rookToCol
+) const
 {
-    int startRow = move.getStartRow();
-    int endRow = move.getEndRow();
-    int startCol = move.getStartCol();
+    homeRow = isWhiteTurn ? 7 : 0;
+    kingFromCol = isWhiteTurn ? whiteKingHomeCol : blackKingHomeCol;
+    int ksRook = isWhiteTurn ? whiteKingsideRookCol : blackKingsideRookCol;
+    int qsRook = isWhiteTurn ? whiteQueensideRookCol : blackQueensideRookCol;
+
+    if(move.getStartRow() != homeRow || move.getStartCol() != kingFromCol || move.getEndRow() != homeRow)
+    {
+        return false;
+    }
+
+    char expectedKing = isWhiteTurn ? 'K' : 'k';
+    if(board[homeRow][kingFromCol] != expectedKing)
+    {
+        return false;
+    }
+
     int endCol = move.getEndCol();
-
-
-    // =========================
-    // KING SIDE CASTLING
-    // =========================
-
-    if(whiteTurn)
+    if(!chess960)
     {
-        // White King Side Castling
-        if(startRow == 7 && startCol == 4 &&
-           endRow == 7 && endCol == 6)
+        if(endCol == 6 && ksRook >= 0)
         {
-            if(whiteKingMoved || whiteKingsideRookMoved)
-            {
-                return false;
-            }
-
-            if(board[7][7] != 'R')
-            {
-                return false;
-            }
-
-            if(board[7][5] != ' ' || board[7][6] != ' ')
-            {
-                return false;
-            }
-
-            if(isKinginCheck(whiteTurn))
-            {
-                return false;
-            }
-
-            // Temporary Move King to f1
-            board[7][4] = ' ';
-            board[7][5] = 'K';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[7][5] = ' ';
-                board[7][4] = 'K';
-                return false;
-            }
-
-            // Temporary Move King to g1
-            board[7][5] = ' ';
-            board[7][6] = 'K';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[7][6] = ' ';
-                board[7][4] = 'K';
-                return false;
-            }
-
-            // Restore original position
-            board[7][6] = ' ';
-            board[7][4] = 'K';
-
+            isKingside = true;
+            rookFromCol = ksRook;
+            kingToCol = 6;
+            rookToCol = 5;
             return true;
         }
-    }
-    else
-    {
-        // Black King Side Castling
-        if(startRow == 0 && startCol == 4 &&
-           endRow == 0 && endCol == 6)
+        if(endCol == 2 && qsRook >= 0)
         {
-            if(blackKingMoved || blackKingsideRookMoved)
-            {
-                return false;
-            }
-
-            if(board[0][7] != 'r')
-            {
-                return false;
-            }
-
-            if(board[0][5] != ' ' || board[0][6] != ' ')
-            {
-                return false;
-            }
-
-            if(isKinginCheck(whiteTurn))
-            {
-                return false;
-            }
-
-            // Temporary Move King to f8
-            board[0][4] = ' ';
-            board[0][5] = 'k';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[0][5] = ' ';
-                board[0][4] = 'k';
-                return false;
-            }
-
-            // Temporary Move King to g8
-            board[0][5] = ' ';
-            board[0][6] = 'k';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[0][6] = ' ';
-                board[0][4] = 'k';
-                return false;
-            }
-
-            // Restore original position
-            board[0][6] = ' ';
-            board[0][4] = 'k';
-
+            isKingside = false;
+            rookFromCol = qsRook;
+            kingToCol = 2;
+            rookToCol = 3;
             return true;
         }
+        return false;
     }
 
-
-    // =========================
-    // QUEEN SIDE CASTLING
-    // =========================
-
-    if(whiteTurn)
+    if(ksRook >= 0 && endCol == ksRook)
     {
-        // White Queen Side Castling
-        if(startRow == 7 && startCol == 4 &&
-           endRow == 7 && endCol == 2)
-        {
-            if(whiteKingMoved || whiteQueensideRookMoved)
-            {
-                return false;
-            }
-
-            if(board[7][0] != 'R')
-            {
-                return false;
-            }
-
-            if(board[7][3] != ' ' ||
-               board[7][2] != ' ' ||
-               board[7][1] != ' ')
-            {
-                return false;
-            }
-
-            if(isKinginCheck(whiteTurn))
-            {
-                return false;
-            }
-
-            // Temporary Move King to d1
-            board[7][4] = ' ';
-            board[7][3] = 'K';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[7][3] = ' ';
-                board[7][4] = 'K';
-                return false;
-            }
-
-            // Temporary Move King to c1
-            board[7][3] = ' ';
-            board[7][2] = 'K';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[7][2] = ' ';
-                board[7][4] = 'K';
-                return false;
-            }
-
-            // Restore original position
-            board[7][2] = ' ';
-            board[7][4] = 'K';
-
-            return true;
-        }
+        isKingside = true;
+        rookFromCol = ksRook;
+        kingToCol = 6;
+        rookToCol = 5;
+        return true;
     }
-    else
+    if(qsRook >= 0 && endCol == qsRook)
     {
-        // Black Queen Side Castling
-        if(startRow == 0 && startCol == 4 &&
-           endRow == 0 && endCol == 2)
-        {
-            if(blackKingMoved || blackQueensideRookMoved)
-            {
-                return false;
-            }
-
-            if(board[0][0] != 'r')
-            {
-                return false;
-            }
-
-            if(board[0][3] != ' ' ||
-               board[0][2] != ' ' ||
-               board[0][1] != ' ')
-            {
-                return false;
-            }
-
-            if(isKinginCheck(whiteTurn))
-            {
-                return false;
-            }
-
-            // Temporary Move King to d8
-            board[0][4] = ' ';
-            board[0][3] = 'k';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[0][3] = ' ';
-                board[0][4] = 'k';
-                return false;
-            }
-
-            // Temporary Move King to c8
-            board[0][3] = ' ';
-            board[0][2] = 'k';
-
-            if(isKinginCheck(whiteTurn))
-            {
-                // Undo Move
-                board[0][2] = ' ';
-                board[0][4] = 'k';
-                return false;
-            }
-
-            // Restore original position
-            board[0][2] = ' ';
-            board[0][4] = 'k';
-
-            return true;
-        }
+        isKingside = false;
+        rookFromCol = qsRook;
+        kingToCol = 2;
+        rookToCol = 3;
+        return true;
     }
-
     return false;
+}
+
+
+bool Board :: executeCastling(Move move, bool updateFlags)
+{
+    bool isWhiteTurn = whiteTurn;
+    bool isKingside = false;
+    int homeRow = 0, kingFromCol = 0, rookFromCol = 0, kingToCol = 0, rookToCol = 0;
+
+    if(!resolveCastlingMove(move, isWhiteTurn, isKingside, homeRow, kingFromCol, rookFromCol, kingToCol, rookToCol))
+    {
+        return false;
+    }
+
+    char expectedKing = isWhiteTurn ? 'K' : 'k';
+    char expectedRook = isWhiteTurn ? 'R' : 'r';
+    if(board[homeRow][kingFromCol] != expectedKing || board[homeRow][rookFromCol] != expectedRook)
+    {
+        return false;
+    }
+
+    board[homeRow][kingFromCol] = ' ';
+    board[homeRow][rookFromCol] = ' ';
+    board[homeRow][kingToCol] = expectedKing;
+    board[homeRow][rookToCol] = expectedRook;
+
+    if(updateFlags)
+    {
+        if(isWhiteTurn)
+        {
+            whiteKingMoved = true;
+            if(isKingside) whiteKingsideRookMoved = true;
+            else whiteQueensideRookMoved = true;
+        }
+        else
+        {
+            blackKingMoved = true;
+            if(isKingside) blackKingsideRookMoved = true;
+            else blackQueensideRookMoved = true;
+            fullmoveNumber++;
+        }
+        lastMoveWasDoublePawn = false;
+        halfmoveClock++;
+        whiteTurn = !whiteTurn;
+    }
+
+    return true;
+}
+
+
+bool Board :: isValidCastling(Move move , bool isWhiteTurn)
+{
+    bool isKingside = false;
+    int homeRow = 0, kingFromCol = 0, rookFromCol = 0, kingToCol = 0, rookToCol = 0;
+
+    if(!resolveCastlingMove(move, isWhiteTurn, isKingside, homeRow, kingFromCol, rookFromCol, kingToCol, rookToCol))
+    {
+        return false;
+    }
+
+    bool kingMoved = isWhiteTurn ? whiteKingMoved : blackKingMoved;
+    bool rookMoved = isWhiteTurn
+        ? (isKingside ? whiteKingsideRookMoved : whiteQueensideRookMoved)
+        : (isKingside ? blackKingsideRookMoved : blackQueensideRookMoved);
+    if(kingMoved || rookMoved)
+    {
+        return false;
+    }
+
+    char expectedKing = isWhiteTurn ? 'K' : 'k';
+    char expectedRook = isWhiteTurn ? 'R' : 'r';
+    if(board[homeRow][kingFromCol] != expectedKing || board[homeRow][rookFromCol] != expectedRook)
+    {
+        return false;
+    }
+
+    int lo = min(min(kingFromCol, kingToCol), min(rookFromCol, rookToCol));
+    int hi = max(max(kingFromCol, kingToCol), max(rookFromCol, rookToCol));
+    for(int c = lo; c <= hi; c++)
+    {
+        if(c == kingFromCol || c == rookFromCol) continue;
+        bool inKingPath = (c >= min(kingFromCol, kingToCol) && c <= max(kingFromCol, kingToCol));
+        bool inRookPath = (c >= min(rookFromCol, rookToCol) && c <= max(rookFromCol, rookToCol));
+        if((inKingPath || inRookPath) && board[homeRow][c] != ' ')
+        {
+            return false;
+        }
+    }
+
+    if(isKinginCheck(isWhiteTurn))
+    {
+        return false;
+    }
+
+    // Check every intermediate and destination king square with castling rook vacated
+    board[homeRow][kingFromCol] = ' ';
+    board[homeRow][rookFromCol] = ' ';
+    bool safe = true;
+    if(kingToCol != kingFromCol)
+    {
+        int step = (kingToCol > kingFromCol) ? 1 : -1;
+        for(int c = kingFromCol + step; ; c += step)
+        {
+            char prevPiece = board[homeRow][c];
+            board[homeRow][c] = expectedKing;
+            bool attacked = isKinginCheck(isWhiteTurn);
+            board[homeRow][c] = prevPiece;
+            if(attacked)
+            {
+                safe = false;
+                break;
+            }
+            if(c == kingToCol) break;
+        }
+    }
+    else
+    {
+        board[homeRow][kingToCol] = expectedKing;
+        if(isKinginCheck(isWhiteTurn)) safe = false;
+        board[homeRow][kingToCol] = ' ';
+    }
+    board[homeRow][kingFromCol] = expectedKing;
+    board[homeRow][rookFromCol] = expectedRook;
+
+    return safe;
 }
 
 
@@ -3697,6 +3573,14 @@ BoardState Board :: saveState()
     state.halfmoveClock = halfmoveClock;
     state.fullmoveNumber = fullmoveNumber;
 
+    state.chess960 = chess960;
+    state.whiteKingHomeCol = whiteKingHomeCol;
+    state.blackKingHomeCol = blackKingHomeCol;
+    state.whiteKingsideRookCol = whiteKingsideRookCol;
+    state.whiteQueensideRookCol = whiteQueensideRookCol;
+    state.blackKingsideRookCol = blackKingsideRookCol;
+    state.blackQueensideRookCol = blackQueensideRookCol;
+
     return state ;
 
 }
@@ -3728,6 +3612,14 @@ void Board :: restoreState(BoardState state)
     lastMoveWasDoublePawn = state.lastMoveWasDoublePawn;
     halfmoveClock = state.halfmoveClock;
     fullmoveNumber = state.fullmoveNumber;
+
+    chess960 = state.chess960;
+    whiteKingHomeCol = state.whiteKingHomeCol;
+    blackKingHomeCol = state.blackKingHomeCol;
+    whiteKingsideRookCol = state.whiteKingsideRookCol;
+    whiteQueensideRookCol = state.whiteQueensideRookCol;
+    blackKingsideRookCol = state.blackKingsideRookCol;
+    blackQueensideRookCol = state.blackQueensideRookCol;
 }
 
 void Board::makeNullMove()
@@ -3750,58 +3642,9 @@ void Board::makeTemporaryMove(Move move)
     char piece = board[startRow][startCol];
 
    
-    // CASTLING
-   
-
-    if(piece == 'K' &&
-       startRow == 7 && startCol == 4 &&
-       endRow == 7 && endCol == 6)
+    // CASTLING (STANDARD & CHESS960)
+    if(executeCastling(move, false))
     {
-        board[7][4] = ' ';
-        board[7][6] = 'K';
-
-        board[7][7] = ' ';
-        board[7][5] = 'R';
-
-        return;
-    }
-
-    if(piece == 'K' &&
-       startRow == 7 && startCol == 4 &&
-       endRow == 7 && endCol == 2)
-    {
-        board[7][4] = ' ';
-        board[7][2] = 'K';
-
-        board[7][0] = ' ';
-        board[7][3] = 'R';
-
-        return;
-    }
-
-    if(piece == 'k' &&
-       startRow == 0 && startCol == 4 &&
-       endRow == 0 && endCol == 6)
-    {
-        board[0][4] = ' ';
-        board[0][6] = 'k';
-
-        board[0][7] = ' ';
-        board[0][5] = 'r';
-
-        return;
-    }
-
-    if(piece == 'k' &&
-       startRow == 0 && startCol == 4 &&
-       endRow == 0 && endCol == 2)
-    {
-        board[0][4] = ' ';
-        board[0][2] = 'k';
-
-        board[0][0] = ' ';
-        board[0][3] = 'r';
-
         return;
     }
 
@@ -4162,10 +4005,18 @@ string Board::getPositionKey()
 
     key += (whiteTurn ? 'w' : 'b');
 
-    if(!whiteKingMoved && !whiteKingsideRookMoved && board[7][4] == 'K' && board[7][7] == 'R') key += 'K';
-    if(!whiteKingMoved && !whiteQueensideRookMoved && board[7][4] == 'K' && board[7][0] == 'R') key += 'Q';
-    if(!blackKingMoved && !blackKingsideRookMoved && board[0][4] == 'k' && board[0][7] == 'r') key += 'k';
-    if(!blackKingMoved && !blackQueensideRookMoved && board[0][4] == 'k' && board[0][0] == 'r') key += 'q';
+    bool stdCols = !chess960
+        || (whiteKingHomeCol == 4 && blackKingHomeCol == 4
+            && whiteKingsideRookCol == 7 && whiteQueensideRookCol == 0
+            && blackKingsideRookCol == 7 && blackQueensideRookCol == 0);
+    if(!whiteKingMoved && !whiteKingsideRookMoved && whiteKingsideRookCol >= 0 && board[7][whiteKingHomeCol] == 'K' && board[7][whiteKingsideRookCol] == 'R')
+        key += (stdCols ? 'K' : char('A' + whiteKingsideRookCol));
+    if(!whiteKingMoved && !whiteQueensideRookMoved && whiteQueensideRookCol >= 0 && board[7][whiteKingHomeCol] == 'K' && board[7][whiteQueensideRookCol] == 'R')
+        key += (stdCols ? 'Q' : char('A' + whiteQueensideRookCol));
+    if(!blackKingMoved && !blackKingsideRookMoved && blackKingsideRookCol >= 0 && board[0][blackKingHomeCol] == 'k' && board[0][blackKingsideRookCol] == 'r')
+        key += (stdCols ? 'k' : char('a' + blackKingsideRookCol));
+    if(!blackKingMoved && !blackQueensideRookMoved && blackQueensideRookCol >= 0 && board[0][blackKingHomeCol] == 'k' && board[0][blackQueensideRookCol] == 'r')
+        key += (stdCols ? 'q' : char('a' + blackQueensideRookCol));
 
     key += '|';
     if(lastMoveWasDoublePawn && lastPawnCol >= 0 && lastPawnCol < 8)
@@ -4209,10 +4060,18 @@ string Board::getFEN()
     fen += (whiteTurn ? " w " : " b ");
 
     string castling;
-    if(!whiteKingMoved && !whiteKingsideRookMoved && board[7][4] == 'K' && board[7][7] == 'R') castling += 'K';
-    if(!whiteKingMoved && !whiteQueensideRookMoved && board[7][4] == 'K' && board[7][0] == 'R') castling += 'Q';
-    if(!blackKingMoved && !blackKingsideRookMoved && board[0][4] == 'k' && board[0][7] == 'r') castling += 'k';
-    if(!blackKingMoved && !blackQueensideRookMoved && board[0][4] == 'k' && board[0][0] == 'r') castling += 'q';
+    bool stdCols = !chess960
+        || (whiteKingHomeCol == 4 && blackKingHomeCol == 4
+            && whiteKingsideRookCol == 7 && whiteQueensideRookCol == 0
+            && blackKingsideRookCol == 7 && blackQueensideRookCol == 0);
+    if(!whiteKingMoved && !whiteKingsideRookMoved && whiteKingsideRookCol >= 0 && board[7][whiteKingHomeCol] == 'K' && board[7][whiteKingsideRookCol] == 'R')
+        castling += (stdCols ? 'K' : char('A' + whiteKingsideRookCol));
+    if(!whiteKingMoved && !whiteQueensideRookMoved && whiteQueensideRookCol >= 0 && board[7][whiteKingHomeCol] == 'K' && board[7][whiteQueensideRookCol] == 'R')
+        castling += (stdCols ? 'Q' : char('A' + whiteQueensideRookCol));
+    if(!blackKingMoved && !blackKingsideRookMoved && blackKingsideRookCol >= 0 && board[0][blackKingHomeCol] == 'k' && board[0][blackKingsideRookCol] == 'r')
+        castling += (stdCols ? 'k' : char('a' + blackKingsideRookCol));
+    if(!blackKingMoved && !blackQueensideRookMoved && blackQueensideRookCol >= 0 && board[0][blackKingHomeCol] == 'k' && board[0][blackQueensideRookCol] == 'r')
+        castling += (stdCols ? 'q' : char('a' + blackQueensideRookCol));
     fen += (castling.empty() ? "-" : castling);
 
     fen += ' ';
@@ -4307,16 +4166,88 @@ bool Board::loadFEN(const string& fen)
     }
     bool newWhiteTurn = (active == "w");
 
+    int wkHome = -1, bkHome = -1;
+    for(int c = 0; c < 8; c++)
+    {
+        if(newBoard[7][c] == 'K') wkHome = c;
+        if(newBoard[0][c] == 'k') bkHome = c;
+    }
+
     bool wK = false, wQ = false, bK = false, bQ = false;
+    int wKsCol = -1, wQsCol = -1, bKsCol = -1, bQsCol = -1;
+    bool sawShredder = false;
     if(castling != "-")
     {
         for(char ch : castling)
         {
-            if(ch == 'K') wK = true;
-            else if(ch == 'Q') wQ = true;
-            else if(ch == 'k') bK = true;
-            else if(ch == 'q') bQ = true;
-            else return false;
+            if(ch == 'K')
+            {
+                wK = true;
+                if(wkHome >= 0)
+                {
+                    for(int c = 7; c > wkHome; c--)
+                    {
+                        if(newBoard[7][c] == 'R') { wKsCol = c; break; }
+                    }
+                }
+            }
+            else if(ch == 'Q')
+            {
+                wQ = true;
+                if(wkHome >= 0)
+                {
+                    for(int c = 0; c < wkHome; c++)
+                    {
+                        if(newBoard[7][c] == 'R') { wQsCol = c; break; }
+                    }
+                }
+            }
+            else if(ch == 'k')
+            {
+                bK = true;
+                if(bkHome >= 0)
+                {
+                    for(int c = 7; c > bkHome; c--)
+                    {
+                        if(newBoard[0][c] == 'r') { bKsCol = c; break; }
+                    }
+                }
+            }
+            else if(ch == 'q')
+            {
+                bQ = true;
+                if(bkHome >= 0)
+                {
+                    for(int c = 0; c < bkHome; c++)
+                    {
+                        if(newBoard[0][c] == 'r') { bQsCol = c; break; }
+                    }
+                }
+            }
+            else if(ch >= 'A' && ch <= 'H')
+            {
+                sawShredder = true;
+                int fileCol = ch - 'A';
+                if(wkHome >= 0 && newBoard[7][fileCol] == 'R')
+                {
+                    if(fileCol > wkHome) { wK = true; wKsCol = fileCol; }
+                    else if(fileCol < wkHome) { wQ = true; wQsCol = fileCol; }
+                }
+            }
+            else if(ch >= 'a' && ch <= 'h')
+            {
+                sawShredder = true;
+                int fileCol = ch - 'a';
+                if(bkHome >= 0 && newBoard[0][fileCol] == 'r')
+                {
+                    if(fileCol > bkHome) { bK = true; bKsCol = fileCol; }
+                    else if(fileCol < bkHome) { bQ = true; bQsCol = fileCol; }
+                }
+            }
+            else
+            {
+                return false;
+            }
         }
     }
 
@@ -4342,12 +4273,23 @@ bool Board::loadFEN(const string& fen)
     }
 
     whiteTurn = newWhiteTurn;
-    whiteKingMoved = !(wK || wQ) || board[7][4] != 'K';
-    blackKingMoved = !(bK || bQ) || board[0][4] != 'k';
-    whiteKingsideRookMoved = !wK || board[7][7] != 'R';
-    whiteQueensideRookMoved = !wQ || board[7][0] != 'R';
-    blackKingsideRookMoved = !bK || board[0][7] != 'r';
-    blackQueensideRookMoved = !bQ || board[0][0] != 'r';
+    whiteKingHomeCol = (wkHome >= 0) ? wkHome : 4;
+    blackKingHomeCol = (bkHome >= 0) ? bkHome : 4;
+    whiteKingsideRookCol = (wKsCol >= 0) ? wKsCol : 7;
+    whiteQueensideRookCol = (wQsCol >= 0) ? wQsCol : 0;
+    blackKingsideRookCol = (bKsCol >= 0) ? bKsCol : 7;
+    blackQueensideRookCol = (bQsCol >= 0) ? bQsCol : 0;
+
+    whiteKingMoved = !(wK || wQ) || wkHome < 0;
+    blackKingMoved = !(bK || bQ) || bkHome < 0;
+    whiteKingsideRookMoved = !wK || wKsCol < 0;
+    whiteQueensideRookMoved = !wQ || wQsCol < 0;
+    blackKingsideRookMoved = !bK || bKsCol < 0;
+    blackQueensideRookMoved = !bQ || bQsCol < 0;
+
+    chess960 = sawShredder
+        || ((wK || wQ) && (whiteKingHomeCol != 4 || (wK && whiteKingsideRookCol != 7) || (wQ && whiteQueensideRookCol != 0)))
+        || ((bK || bQ) && (blackKingHomeCol != 4 || (bK && blackKingsideRookCol != 7) || (bQ && blackQueensideRookCol != 0)));
 
     lastPawnRow = epRow;
     lastPawnCol = epCol;

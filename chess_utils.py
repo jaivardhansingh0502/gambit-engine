@@ -92,10 +92,15 @@ DEFAULT_TIME_CONTROLS = {
     "Rapid (15+10)": (900, 10),
 }
 
+APP_VERSION = "2.0.0"
+GITHUB_RELEASES_URL = "https://github.com/jaivardhansingh0502/gambit-engine/releases"
+
 DEFAULT_USER_SETTINGS = {
     "board_theme": "Classic Green",
     "sidebar_theme": "Obsidian Emerald",
+    "piece_style": "Vector Staunton",
     "show_eval_bar": True,
+    "blindfold_mode": False,
     "sound_enabled": True,
     "difficulty": "Medium (Depth 4)",
     "time_control": "Untimed",
@@ -103,6 +108,10 @@ DEFAULT_USER_SETTINGS = {
     "human_color": "WHITE",
     "puzzle_solved": 0,
     "puzzle_best_streak": 0,
+    "drill_solved": 0,
+    "external_uci_path": "",
+    "external_uci_name": "",
+    "use_external_uci": False,
 }
 
 OPENING_LINES = [
@@ -233,13 +242,17 @@ def _sq_to_rc(sq):
 
 
 def get_captured_piece(board_before, move):
-    """Return captured piece char for move on board_before, handling en passant."""
+    """Return captured piece char for move on board_before, handling en passant & Chess960."""
     if not board_before or len(move) < 4:
         return None
     sr, sc = _sq_to_rc(move[:2])
     er, ec = _sq_to_rc(move[2:4])
     attacker = board_before[sr][sc]
     target = board_before[er][ec]
+
+    # Chess960 castling uses king-onto-own-rook coordinates
+    if (attacker == "K" and target == "R") or (attacker == "k" and target == "r"):
+        return None
 
     if target not in (".", " "):
         return target
@@ -256,6 +269,7 @@ def format_san_move(board_before, legal_moves, move, next_status="NORMAL"):
     sr, sc = _sq_to_rc(move[:2])
     er, ec = _sq_to_rc(move[2:4])
     piece = board_before[sr][sc]
+    target = board_before[er][ec]
     captured = get_captured_piece(board_before, move)
 
     suffix = ""
@@ -263,6 +277,9 @@ def format_san_move(board_before, legal_moves, move, next_status="NORMAL"):
         suffix = "#"
     elif next_status == "CHECK":
         suffix = "+"
+
+    if (piece == "K" and target == "R") or (piece == "k" and target == "r"):
+        return ("O-O" if ec > sc else "O-O-O") + suffix
 
     if piece in ("K", "k") and sc == 4 and ec == 6:
         return "O-O" + suffix
@@ -562,13 +579,7 @@ def generate_chess960_fen(seed=None):
 
     white_rank = "".join(slots)
     black_rank = white_rank.lower()
-    # Castling flags only match Board.cpp e1/a1/h1 expectation when aligned
-    castling = (
-        "KQkq"
-        if (slots[4] == "K" and slots[0] == "R" and slots[7] == "R")
-        else "-"
-    )
-    return f"{black_rank}/pppppppp/8/8/8/8/PPPPPPPP/{white_rank} w {castling} - 0 1"
+    return f"{black_rank}/pppppppp/8/8/8/8/PPPPPPPP/{white_rank} w KQkq - 0 1"
 
 
 _SOUND_SPECS = {

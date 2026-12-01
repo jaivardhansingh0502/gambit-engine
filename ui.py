@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox
 
 from ai import (
     AI,
+    ExternalUCIEngine,
     analyze_position_with_engine,
     get_cpp_best_move,
     get_engine_evaluation,
@@ -48,369 +49,52 @@ from chess_utils import (
     save_completed_game_record,
     save_user_settings,
 )
+from drills import get_training_deck
 from evaluation import (
     analyze_material,
     evaluate_board,
     format_evaluation_summary,
 )
+from lan_net import DEFAULT_LAN_PORT, LANSession
 from puzzles import PUZZLES
-
-
-GAME_OVER_STATUSES = (
-    "CHECKMATE",
-    "STALEMATE",
-    "DRAW_INSUFFICIENT_MATERIAL",
-    "DRAW_FIFTY_MOVE",
-    "DRAW_THREEFOLD_REPETITION",
-    "DRAW_AGREED",
-    "RESIGNED_WHITE",
-    "RESIGNED_BLACK",
-    "TIMEOUT_WHITE",
-    "TIMEOUT_BLACK",
+from themes import (
+    AI_DIFFICULTY_DEPTHS,
+    AI_DIFFICULTY_TIME_LIMITS,
+    BOARD_THEMES,
+    GAME_MODE_LABELS,
+    GAME_OVER_STATUSES,
+    HUMAN_COLOR_BLACK,
+    HUMAN_COLOR_WHITE,
+    MODE_AIVAI,
+    MODE_LAN,
+    MODE_PUZZLE,
+    MODE_PVAI,
+    MODE_PVP,
+    PIECE_STYLES,
+    SETTINGS_AUTO,
+    SIDEBAR_THEMES,
+    THEME,
+    TIME_CONTROLS,
+    board_to_display_coords,
+    can_human_interact,
+    compute_advantage_ratio,
+    display_to_board_coords,
+    find_king_square,
+    format_clock_time,
+    format_status_text,
+    get_board_geometry,
+    get_promotion_map,
+    is_own_piece,
+    notation_to_coords,
+    should_ai_move_for_turn,
+    square_to_notation,
 )
-
-MODE_PVP = "PvP"
-MODE_PVAI = "PvAI"
-MODE_PUZZLE = "Puzzle"
-MODE_AIVAI = "AIvAI"
-
-HUMAN_COLOR_WHITE = "WHITE"
-HUMAN_COLOR_BLACK = "BLACK"
-
-GAME_MODE_LABELS = {
-    MODE_PVP: "Player vs Player (PvP)",
-    MODE_PVAI: "Player vs AI (PvAI)",
-    MODE_PUZZLE: "Tactics Puzzles",
-    MODE_AIVAI: "AI vs AI (Spectator)",
-}
-
-TIME_CONTROLS = dict(DEFAULT_TIME_CONTROLS)
-
-SETTINGS_AUTO = "__AUTO__"
-
-AI_DIFFICULTY_DEPTHS = {
-    "Easy (Depth 2)": 2,
-    "Medium (Depth 4)": 4,
-    "Hard (Depth 6)": 6,
-}
-
-AI_DIFFICULTY_TIME_LIMITS = {
-    "Easy (Depth 2)": 0.4,
-    "Medium (Depth 4)": 1.5,
-    "Hard (Depth 6)": 2.5,
-}
-
-SIDEBAR_THEMES = {
-    "Obsidian Emerald": {
-        "bg": "#0D1012",
-        "sidebar": "#15191D",
-        "card": "#1D2329",
-        "border": "#2B333C",
-        "text": "#F3F4F6",
-        "muted": "#9CA3AF",
-        "accent_blue": "#0D9488",
-        "accent_primary_hover": "#0F766E",
-        "accent_soft": "#5EEAD4",
-        "accent_badge_bg": "#113832",
-        "accent_badge_fg": "#2DD4BF",
-        "accent_green": "#059669",
-        "accent_red": "#DC2626",
-        "btn_bg": "#262D35",
-        "btn_active": "#323B46",
-        "list_bg": "#101417",
-        "graph_top": "#1B2228",
-        "graph_bottom": "#0F1316",
-        "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
-        "headline_equal": "#E5E7EB",
-        "ai_eval_fg": "#E2E8F0",
-        "mat_black_fg": "#CBD5E1",
-        "disabled_fg": "#6B7280",
-    },
-    "Midnight Indigo": {
-        "bg": "#0F1219",
-        "sidebar": "#171B26",
-        "card": "#202636",
-        "border": "#303952",
-        "text": "#F3F4F6",
-        "muted": "#9CA3AF",
-        "accent_blue": "#2563EB",
-        "accent_primary_hover": "#1D4ED8",
-        "accent_soft": "#93C5FD",
-        "accent_badge_bg": "#1E3A5F",
-        "accent_badge_fg": "#60A5FA",
-        "accent_green": "#059669",
-        "accent_red": "#DC2626",
-        "btn_bg": "#2A3144",
-        "btn_active": "#38415A",
-        "list_bg": "#121620",
-        "graph_top": "#1E293B",
-        "graph_bottom": "#0F172A",
-        "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
-        "headline_equal": "#E5E7EB",
-        "ai_eval_fg": "#E2E8F0",
-        "mat_black_fg": "#CBD5E1",
-        "disabled_fg": "#6B7280",
-    },
-    "Warm Espresso": {
-        "bg": "#120E0C",
-        "sidebar": "#1C1613",
-        "card": "#261F1B",
-        "border": "#3B302A",
-        "text": "#F5F5F4",
-        "muted": "#A8A29E",
-        "accent_blue": "#D97706",
-        "accent_primary_hover": "#B45309",
-        "accent_soft": "#FCD34D",
-        "accent_badge_bg": "#45270A",
-        "accent_badge_fg": "#FBBF24",
-        "accent_green": "#15803D",
-        "accent_red": "#DC2626",
-        "btn_bg": "#322823",
-        "btn_active": "#443730",
-        "list_bg": "#15100E",
-        "graph_top": "#2A211C",
-        "graph_bottom": "#14100D",
-        "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
-        "headline_equal": "#F5F5F4",
-        "ai_eval_fg": "#F5E6D3",
-        "mat_black_fg": "#D6C5B3",
-        "disabled_fg": "#78716C",
-    },
-    "Arctic Light": {
-        "bg": "#11161D",
-        "sidebar": "#F1F5F9",
-        "card": "#FFFFFF",
-        "border": "#CBD5E1",
-        "text": "#0F172A",
-        "muted": "#475569",
-        "accent_blue": "#0D9488",
-        "accent_primary_hover": "#0F766E",
-        "accent_soft": "#0F766E",
-        "accent_badge_bg": "#CCFBF1",
-        "accent_badge_fg": "#0F766E",
-        "accent_green": "#059669",
-        "accent_red": "#DC2626",
-        "btn_bg": "#E2E8F0",
-        "btn_active": "#CBD5E1",
-        "list_bg": "#F8FAFC",
-        "graph_top": "#E2E8F0",
-        "graph_bottom": "#CBD5E1",
-        "headline_white": "#15803D",
-        "headline_black": "#B91C1C",
-        "headline_equal": "#1E293B",
-        "ai_eval_fg": "#1E293B",
-        "mat_black_fg": "#334155",
-        "disabled_fg": "#94A3B8",
-    },
-}
-
-THEME = dict(SIDEBAR_THEMES["Obsidian Emerald"])
-
-BOARD_THEMES = {
-    "Classic Green": {
-        "light": "#EEEED2",
-        "dark": "#769656",
-        "selected": "#F6F669",
-        "last_light": "#F5F682",
-        "last_dark": "#BACA44",
-        "check": "#E05252",
-        "dot_light": "#7B9361",
-        "dot_dark": "#4A6B35",
-        "ring": "#3D5A2A",
-    },
-    "Walnut Wood": {
-        "light": "#F0D9B5",
-        "dark": "#B58863",
-        "selected": "#F6E58D",
-        "last_light": "#E6D27A",
-        "last_dark": "#C2A14D",
-        "check": "#E05252",
-        "dot_light": "#A58A68",
-        "dot_dark": "#7B573B",
-        "ring": "#6D4C32",
-    },
-    "Slate Blue": {
-        "light": "#DEE3E6",
-        "dark": "#8CA2AD",
-        "selected": "#93C5FD",
-        "last_light": "#BAE6FD",
-        "last_dark": "#6B9EC2",
-        "check": "#E05252",
-        "dot_light": "#7690A0",
-        "dot_dark": "#526B7A",
-        "ring": "#3E5664",
-    },
-    "Tournament Charcoal": {
-        "light": "#DCDCDC",
-        "dark": "#6E7887",
-        "selected": "#FDE047",
-        "last_light": "#E5E79D",
-        "last_dark": "#9CA85E",
-        "check": "#E05252",
-        "dot_light": "#848C98",
-        "dot_dark": "#4B5563",
-        "ring": "#374151",
-    },
-}
+from ui_analysis import UIAnalysisMixin
+from ui_board import draw_board_piece
+from ui_dialogs import UIDialogsMixin
 
 
-def can_human_interact(game_mode, white_turn, human_color=HUMAN_COLOR_WHITE):
-    if game_mode == MODE_AIVAI:
-        return False
-    if game_mode == MODE_PVP:
-        return True
-    return white_turn if human_color == HUMAN_COLOR_WHITE else (not white_turn)
-
-
-def should_ai_move_for_turn(game_mode, status, turn, human_color=HUMAN_COLOR_WHITE):
-    if status in GAME_OVER_STATUSES:
-        return False
-    if game_mode == MODE_AIVAI:
-        return True
-    if game_mode != MODE_PVAI:
-        return False
-    return turn != human_color
-
-
-def board_to_display_coords(row, col, flipped=False):
-    return (7 - row, 7 - col) if flipped else (row, col)
-
-
-def display_to_board_coords(disp_row, disp_col, flipped=False):
-    return (7 - disp_row, 7 - disp_col) if flipped else (disp_row, disp_col)
-
-
-def format_clock_time(seconds):
-    if seconds is None:
-        return "∞"
-    seconds = max(0.0, float(seconds))
-    if seconds < 10.0:
-        return f"0:{seconds:04.1f}"
-    total_secs = int(seconds)
-    mins, secs = divmod(total_secs, 60)
-    return f"{mins:02d}:{secs:02d}"
-
-
-def is_own_piece(piece, white_turn):
-    if piece in (".", " "):
-        return False
-    return piece.isupper() if white_turn else piece.islower()
-
-
-def notation_to_coords(square):
-    col = ord(square[0]) - ord("a")
-    row = 8 - int(square[1])
-    return row, col
-
-
-def compute_advantage_ratio(score, max_pawns=10.0):
-    clamped = max(-max_pawns, min(max_pawns, float(score)))
-    return 0.5 + (clamped / max_pawns) * 0.45
-
-
-def square_to_notation(row, col):
-    file_char = chr(ord("a") + col)
-    rank_char = str(8 - row)
-    return file_char + rank_char
-
-
-def find_king_square(board, white_turn):
-    target = "K" if white_turn else "k"
-    for row in range(len(board)):
-        for col in range(len(board[row])):
-            if board[row][col] == target:
-                return square_to_notation(row, col)
-    return None
-
-
-def get_promotion_map(moves):
-    return {
-        move[4].lower(): move
-        for move in moves
-        if len(move) >= 5 and move[4].lower() in "qrbn"
-    }
-
-
-def format_status_text(
-    game_status,
-    white_turn,
-    engine_busy,
-    game_mode=MODE_PVAI,
-    human_color=HUMAN_COLOR_WHITE
-):
-    if game_mode == MODE_AIVAI and game_status not in GAME_OVER_STATUSES:
-        side = "White" if white_turn else "Black"
-        return f"{side} AI thinking..." if engine_busy else f"AI vs AI — {side} to move", "#60A5FA"
-
-    ai_turn = (
-        game_mode == MODE_PVAI
-        and ((white_turn and human_color == HUMAN_COLOR_BLACK)
-             or ((not white_turn) and human_color == HUMAN_COLOR_WHITE))
-    )
-    if ai_turn and engine_busy and game_status not in GAME_OVER_STATUSES:
-        side = "White" if white_turn else "Black"
-        return f"{side} — AI thinking...", "#60A5FA"
-
-    if game_status == "CHECK":
-        text = (
-            "White to move — CHECK"
-            if white_turn
-            else "Black to move — CHECK"
-        )
-        return text, "#F87171"
-
-    if game_status == "CHECKMATE":
-        text = (
-            "CHECKMATE — Black wins"
-            if white_turn
-            else "CHECKMATE — White wins"
-        )
-        return text, "#F87171"
-
-    if game_status == "STALEMATE":
-        return "STALEMATE — Draw", "#FBBF24"
-
-    if game_status == "DRAW_INSUFFICIENT_MATERIAL":
-        return "DRAW — Insufficient Material", "#FBBF24"
-
-    if game_status == "DRAW_FIFTY_MOVE":
-        return "DRAW — 50-Move Rule", "#FBBF24"
-
-    if game_status == "DRAW_THREEFOLD_REPETITION":
-        return "DRAW — Threefold Repetition", "#FBBF24"
-
-    if game_status == "DRAW_AGREED":
-        return "DRAW — Agreed", "#FBBF24"
-
-    if game_status == "RESIGNED_WHITE":
-        return "White resigned — Black wins", "#F87171"
-
-    if game_status == "RESIGNED_BLACK":
-        return "Black resigned — White wins", "#F87171"
-
-    if game_status == "TIMEOUT_WHITE":
-        return "Time out — Black wins", "#F87171"
-
-    if game_status == "TIMEOUT_BLACK":
-        return "Time out — White wins", "#F87171"
-
-    text = "White to move" if white_turn else "Black to move"
-    return text, "#F3F4F6"
-
-
-def get_board_geometry(width, height, top_margin=44):
-    available_height = max(80, height - top_margin - 12)
-    board_size = max(80, min(width - 16, available_height))
-    square_size = board_size / 8
-    offset_x = (width - board_size) / 2
-    offset_y = top_margin + (available_height - board_size) / 2
-    return board_size, square_size, offset_x, offset_y
-
-
-class GambitUI:
+class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
     def __init__(
         self,
@@ -450,6 +134,24 @@ class GambitUI:
         )
         self.theme = dict(SIDEBAR_THEMES[self.sidebar_theme_name])
         self.show_eval_bar = bool(saved_prefs.get("show_eval_bar", True))
+        pref_piece_style = saved_prefs.get("piece_style", "Vector Staunton")
+        self.piece_style = pref_piece_style if pref_piece_style in PIECE_STYLES else "Vector Staunton"
+        self.blindfold_mode = bool(saved_prefs.get("blindfold_mode", False))
+        self.external_uci_path = str(saved_prefs.get("external_uci_path", "") or "")
+        self.external_uci_name = str(saved_prefs.get("external_uci_name", "") or "")
+        self.use_external_uci = bool(saved_prefs.get("use_external_uci", False))
+        self._external_uci_client = None
+        self.lan_session = None
+        self._lan_connected = False
+        self._lan_waiting_port = None
+        self.training_category = "Tactics"
+        self.drill_solved = int(saved_prefs.get("drill_solved", 0))
+        self.variation_mode = False
+        self.variation_anchor = None
+        self.variation_moves = []
+        self.variation_san = []
+        self.variation_snapshots = []
+        self.variation_view_idx = -1
         self.root.configure(bg=self.theme["bg"])
 
         try:
@@ -691,7 +393,9 @@ class GambitUI:
 
         self.theme_var = tk.StringVar(value=self.board_theme_name)
         self.sidebar_theme_var = tk.StringVar(value=self.sidebar_theme_name)
+        self.piece_style_var = tk.StringVar(value=self.piece_style)
         self.show_eval_bar_var = tk.BooleanVar(value=self.show_eval_bar)
+        self.blindfold_var = tk.BooleanVar(value=self.blindfold_mode)
         self.theme_button = tk.Menubutton(
             self.title_row,
             text="🎨 Theme ▾",
@@ -733,11 +437,30 @@ class GambitUI:
                 command=lambda t=st_name: self.apply_sidebar_theme(t)
             )
         self.theme_menu.add_separator()
+        self.theme_menu.add_command(label="── Piece Style ──", state="disabled")
+        for ps_name in PIECE_STYLES:
+            self.theme_menu.add_radiobutton(
+                label=ps_name,
+                variable=self.piece_style_var,
+                value=ps_name,
+                command=lambda p=ps_name: self.set_piece_style(p)
+            )
+        self.theme_menu.add_separator()
         self.theme_menu.add_checkbutton(
             label="Board Eval Bar",
             variable=self.show_eval_bar_var,
             command=self.toggle_board_eval_bar
         )
+        self.theme_menu.add_checkbutton(
+            label="Blindfold Mode (Hide Pieces)",
+            variable=self.blindfold_var,
+            command=self.toggle_blindfold_mode
+        )
+        self.theme_menu.add_separator()
+        self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
+        self.theme_menu.add_command(label="🌐 LAN Multiplayer...", command=self.open_lan_dialog)
+        self.theme_menu.add_command(label="🤖 External UCI Engine...", command=self.open_uci_engine_dialog)
+        self.theme_menu.add_command(label="ℹ About & Check Updates...", command=self.show_about_and_updates)
         self.theme_button.config(menu=self.theme_menu)
         self.theme_button.pack(side="right", padx=(0, 0))
 
@@ -1326,6 +1049,25 @@ class GambitUI:
         )
         self.autoplay_button.pack(side="right")
 
+        self.whatif_button = tk.Button(
+            self.history_header_frame,
+            text="🌿 What-If",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=THEME["btn_active"],
+            activeforeground="#FFFFFF",
+            disabledforeground=self.theme["disabled_fg"],
+            relief="flat",
+            bd=0,
+            padx=5,
+            pady=1,
+            cursor="hand2",
+            command=self.toggle_variation_mode,
+            state="disabled"
+        )
+        self.whatif_button.pack(side="right", padx=(0, 3))
+
         self.opening_row = tk.Frame(self.history_frame, bg=self.theme["sidebar"])
         self.opening_row.pack(fill="x", padx=16, pady=(0, 4))
 
@@ -1550,11 +1292,11 @@ class GambitUI:
         if time_control in TIME_CONTROLS:
             self.time_control_name = time_control
         self.board_flipped = (
-            self.game_mode == MODE_PVAI
+            self.game_mode in (MODE_PVAI, MODE_LAN)
             and self.human_color == HUMAN_COLOR_BLACK
         )
         side_suffix = ""
-        if self.game_mode == MODE_PVAI:
+        if self.game_mode in (MODE_PVAI, MODE_LAN):
             side_suffix = " (White)" if self.human_color == HUMAN_COLOR_WHITE else " (Black)"
         self.mode_label.config(
             text=f"Mode: {GAME_MODE_LABELS[self.game_mode]}{side_suffix}"
@@ -1577,17 +1319,467 @@ class GambitUI:
             {
                 "board_theme": self.board_theme_name,
                 "sidebar_theme": self.sidebar_theme_name,
+                "piece_style": self.piece_style,
                 "show_eval_bar": bool(self.show_eval_bar),
+                "blindfold_mode": bool(self.blindfold_mode),
                 "sound_enabled": bool(self.sound_enabled),
                 "difficulty": self.difficulty_var.get(),
                 "time_control": self.time_control_name,
-                "game_mode": MODE_PVAI if self.game_mode in (MODE_PUZZLE, MODE_AIVAI) else self.game_mode,
+                "game_mode": MODE_PVAI if self.game_mode in (MODE_PUZZLE, MODE_AIVAI, MODE_LAN) else self.game_mode,
                 "human_color": self.human_color,
                 "puzzle_solved": int(self.puzzle_solved),
                 "puzzle_best_streak": int(self.puzzle_best_streak),
+                "drill_solved": int(getattr(self, "drill_solved", 0)),
+                "external_uci_path": getattr(self, "external_uci_path", ""),
+                "external_uci_name": getattr(self, "external_uci_name", ""),
+                "use_external_uci": bool(getattr(self, "use_external_uci", False)),
             },
             path=self.settings_path,
         )
+
+    def set_piece_style(self, style_name):
+        if style_name not in PIECE_STYLES:
+            return
+        self.piece_style = style_name
+        if hasattr(self, "piece_style_var"):
+            self.piece_style_var.set(style_name)
+        self._save_preferences()
+        self.draw_board()
+
+    def toggle_blindfold_mode(self):
+        self.set_blindfold_mode(not self.blindfold_mode)
+
+    def set_blindfold_mode(self, enabled, save=True):
+        self.blindfold_mode = bool(enabled)
+        if hasattr(self, "blindfold_var"):
+            self.blindfold_var.set(self.blindfold_mode)
+        if save:
+            self._save_preferences()
+        self.draw_board()
+
+    def _close_external_uci(self):
+        client = getattr(self, "_external_uci_client", None)
+        self._external_uci_client = None
+        if client is not None:
+            client.close()
+
+    def _get_or_start_external_uci(self):
+        path = getattr(self, "external_uci_path", "")
+        if not path:
+            raise RuntimeError("No external UCI engine configured.")
+        client = getattr(self, "_external_uci_client", None)
+        if client is None or client.exe_path != path:
+            self._close_external_uci()
+            client = ExternalUCIEngine(path)
+            client.start(timeout=5.0)
+            self._external_uci_client = client
+        elif client.process is None or client.process.poll() is not None:
+            client.start(timeout=5.0)
+        return client
+
+    def _configure_external_uci(self, exe_path, name, enabled):
+        self._close_external_uci()
+        self.external_uci_path = str(exe_path or "")
+        self.external_uci_name = str(name or "")
+        self.use_external_uci = bool(enabled and self.external_uci_path)
+        self._save_preferences()
+        if self.board:
+            self.update_evaluation_panel(self.board)
+
+    def _close_lan_session(self):
+        sess = getattr(self, "lan_session", None)
+        self.lan_session = None
+        self._lan_connected = False
+        self._lan_waiting_port = None
+        if sess is not None:
+            sess.close()
+
+    def start_lan_host(self, port=DEFAULT_LAN_PORT, host_side="White", time_control="Untimed", chess960=False):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+        if host_side == "Random":
+            import random as _rand
+            chosen_color = _rand.choice((HUMAN_COLOR_WHITE, HUMAN_COLOR_BLACK))
+        elif host_side == "Black":
+            chosen_color = HUMAN_COLOR_BLACK
+        else:
+            chosen_color = HUMAN_COLOR_WHITE
+
+        init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
+
+        def on_conn(peer_addr):
+            if self.closing:
+                return
+            self.root.after(0, lambda pa=peer_addr: self._on_lan_connected(
+                True, chosen_color, time_control, init_fen, chess960, pa
+            ))
+
+        def on_msg(msg):
+            if not self.closing:
+                self.root.after(0, lambda m=msg: self._on_lan_message(m))
+
+        def on_disc(reason):
+            if not self.closing:
+                self.root.after(0, lambda r=reason: self._on_lan_disconnect(r))
+
+        sess = LANSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
+        try:
+            bound = sess.start_host(port=port)
+        except Exception as exc:
+            sess.close()
+            messagebox.showerror("LAN Host Error", f"Failed to listen on port {port}:\n{exc}")
+            return
+
+        self.lan_session = sess
+        self._lan_waiting_port = bound
+        self.mode_label.config(text=f"LAN: Waiting on port {bound}...")
+
+    def join_lan_game(self, host, port=DEFAULT_LAN_PORT):
+        if self.engine_busy:
+            return
+        self._close_lan_session()
+
+        def on_conn(peer_addr):
+            if not self.closing:
+                self.root.after(0, lambda pa=peer_addr: self._on_lan_connected(
+                    False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False, pa
+                ))
+
+        def on_msg(msg):
+            if not self.closing:
+                self.root.after(0, lambda m=msg: self._on_lan_message(m))
+
+        def on_disc(reason):
+            if not self.closing:
+                self.root.after(0, lambda r=reason: self._on_lan_disconnect(r))
+
+        sess = LANSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc)
+        try:
+            sess.connect(host, port=port, timeout=6.0)
+        except Exception as exc:
+            sess.close()
+            messagebox.showerror("LAN Connect Error", f"Could not connect to {host}:{port}:\n{exc}")
+            return
+        self.lan_session = sess
+
+    def _on_lan_connected(self, is_host, local_color, time_control, initial_fen, chess960, peer_addr):
+        self._lan_connected = True
+        self._lan_waiting_port = None
+        if is_host:
+            if self.lan_session:
+                self.lan_session.send(
+                    "HELLO",
+                    host_color=local_color,
+                    time_control=time_control,
+                    initial_fen=initial_fen,
+                    chess960=bool(chess960),
+                )
+            self._start_lan_board(local_color, time_control, initial_fen)
+        else:
+            self.mode_label.config(text=f"LAN: Connected ({peer_addr}), syncing...")
+
+    def _start_lan_board(self, local_color, time_control, initial_fen):
+        self._stop_clock()
+        self._stop_autoplay()
+        self._exit_variation_if_active()
+        self._game_generation += 1
+        self.engine_busy = True
+        self._update_controls()
+        threading.Thread(
+            target=self._init_lan_board_worker,
+            args=(local_color, time_control, initial_fen),
+            daemon=True,
+        ).start()
+
+    def _init_lan_board_worker(self, local_color, time_control, initial_fen):
+        try:
+            with self.engine_lock:
+                self._ensure_engine_alive(replay_state=False)
+                self.engine.stdin.write("NEW_GAME\n")
+                self.engine.stdin.flush()
+                if self.engine.stdout.readline().strip() != "NEW_GAME_OK":
+                    raise RuntimeError("Engine reset failed for LAN game.")
+                target_fen = initial_fen or STANDARD_START_FEN
+                if target_fen != STANDARD_START_FEN:
+                    if not set_fen(self.engine, target_fen):
+                        raise RuntimeError(f"Invalid LAN FEN: {target_fen}")
+                    target_fen = get_fen(self.engine)
+                board, moves, status, turn = get_position(self.engine)
+                engine_eval = get_engine_evaluation(self.engine)
+                ai_eval = self._compute_live_ai_eval(status, turn)
+            if not self.closing:
+                self.root.after(
+                    0,
+                    lambda: self._apply_new_game_state(
+                        board, moves, status, turn, engine_eval,
+                        (MODE_LAN, local_color, time_control),
+                        ai_eval, target_fen
+                    ),
+                )
+        except Exception as exc:
+            if not self.closing:
+                self.root.after(0, lambda err=str(exc): self._handle_move_error("LAN Sync Error", err))
+
+    def _on_lan_message(self, msg):
+        if self.closing:
+            return
+        mtype = msg.get("type")
+        if mtype == "HELLO":
+            host_color = msg.get("host_color", HUMAN_COLOR_WHITE)
+            guest_color = HUMAN_COLOR_BLACK if host_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE
+            tc = msg.get("time_control", "Untimed")
+            init_fen = msg.get("initial_fen", STANDARD_START_FEN)
+            self._start_lan_board(guest_color, tc, init_fen)
+        elif mtype == "MOVE":
+            uci = str(msg.get("uci", "") or "")
+            if uci and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+                self._apply_remote_lan_move(uci)
+        elif mtype == "RESIGN" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+            side = msg.get("side", "BLACK")
+            self._stop_clock()
+            self.game_status = "RESIGNED_WHITE" if side == HUMAN_COLOR_WHITE else "RESIGNED_BLACK"
+            if self.position_history:
+                self.position_history[-1]["status"] = self.game_status
+            self._maybe_autosave_completed_game()
+            play_sound("gameover", self.sound_enabled)
+            self._update_controls()
+            self.draw_board()
+            if self.prompt_mode_on_start:
+                self.root.after(200, self.show_post_game_summary)
+        elif mtype == "DRAW_OFFER" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+            accepted = messagebox.askyesno("LAN Draw Offer", "Opponent offers a draw.\nAccept?")
+            if self.lan_session:
+                self.lan_session.send("DRAW_RESPONSE", accepted=bool(accepted))
+            if accepted:
+                self._stop_clock()
+                self.game_status = "DRAW_AGREED"
+                if self.position_history:
+                    self.position_history[-1]["status"] = self.game_status
+                self._maybe_autosave_completed_game()
+                play_sound("gameover", self.sound_enabled)
+                self._update_controls()
+                self.draw_board()
+        elif mtype == "DRAW_RESPONSE" and msg.get("accepted") and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+            self._stop_clock()
+            self.game_status = "DRAW_AGREED"
+            if self.position_history:
+                self.position_history[-1]["status"] = self.game_status
+            self._maybe_autosave_completed_game()
+            play_sound("gameover", self.sound_enabled)
+            self._update_controls()
+            self.draw_board()
+
+    def _apply_remote_lan_move(self, uci):
+        self.engine_busy = True
+        self._update_controls()
+        gen = self._game_generation
+        board_before = [row[:] for row in self.board]
+        moves_before = list(self.legal_moves)
+        threading.Thread(
+            target=self._process_remote_lan_worker,
+            args=(uci, board_before, moves_before, gen),
+            daemon=True,
+        ).start()
+
+    def _process_remote_lan_worker(self, uci, board_before, moves_before, gen):
+        try:
+            cap = get_captured_piece(board_before, uci)
+            with self.engine_lock:
+                self._ensure_engine_alive(replay_state=True)
+                resp = send_move_to_engine(self.engine, uci)
+                if resp != "MOVE_OK":
+                    raise RuntimeError(f"Peer LAN move rejected: {uci} ({resp})")
+                board, moves, status, turn = get_position(self.engine)
+                engine_eval = get_engine_evaluation(self.engine)
+                ai_eval = self._compute_live_ai_eval(status, turn)
+            if gen != self._game_generation or self.closing:
+                return
+            san_text = format_san_move(board_before, moves_before, uci, next_status=status)
+            anim_pair = (uci[:2], uci[2:4]) if len(uci) >= 4 else None
+            self.root.after(
+                0,
+                lambda: self.update_position(
+                    board, moves, status, turn,
+                    last_move=uci, appended_move=uci, appended_san=san_text,
+                    captured_piece=cap, keep_busy=False,
+                    engine_eval=engine_eval, ai_eval=ai_eval, animate_from=anim_pair
+                ),
+            )
+        except Exception as exc:
+            if not self.closing:
+                self.root.after(0, lambda err=str(exc): self._handle_move_error("LAN Move Error", err))
+
+    def _on_lan_disconnect(self, reason):
+        self._lan_connected = False
+        if self.game_mode == MODE_LAN:
+            self.mode_label.config(text=f"LAN: Disconnected ({reason})")
+            self._update_controls()
+
+    def _exit_variation_if_active(self):
+        if not self.variation_mode and not self.variation_snapshots:
+            return
+        self.variation_mode = False
+        self.variation_anchor = None
+        self.variation_moves = []
+        self.variation_san = []
+        self.variation_snapshots = []
+        self.variation_view_idx = -1
+
+    def toggle_variation_mode(self):
+        if self.engine_busy or self.review_busy or not self.position_history:
+            return
+        if self.game_mode in (MODE_PUZZLE, MODE_LAN):
+            return
+        if self.variation_mode:
+            anchor = self.variation_anchor
+            self._exit_variation_if_active()
+            if anchor is not None and 0 <= anchor < len(self.position_history):
+                self._apply_view_index(anchor)
+            else:
+                self._update_controls()
+                self.draw_board()
+            return
+
+        anchor = self.view_index if 0 <= self.view_index < len(self.position_history) else len(self.position_history) - 1
+        snap = self.position_history[anchor]
+        if snap["status"] in GAME_OVER_STATUSES:
+            return
+        self._stop_autoplay()
+        self._cancel_animation()
+        self.variation_mode = True
+        self.variation_anchor = anchor
+        self.variation_moves = []
+        self.variation_san = []
+        self.variation_snapshots = [dict(snap)]
+        self.variation_view_idx = 0
+        self.selected_square = None
+        self.selected_moves = []
+        self.engine_busy = True
+        self._update_controls()
+        threading.Thread(
+            target=self._sync_engine_to_variation,
+            args=(anchor, []),
+            daemon=True,
+        ).start()
+
+    def _sync_engine_to_variation(self, anchor_idx, var_moves):
+        try:
+            moves_to_replay = list(self.move_history[:anchor_idx]) + list(var_moves)
+            start_fen = self.initial_fen or STANDARD_START_FEN
+            with self.engine_lock:
+                self._ensure_engine_alive(replay_state=False)
+                self.engine.stdin.write("NEW_GAME\n")
+                self.engine.stdin.flush()
+                if self.engine.stdout.readline().strip() != "NEW_GAME_OK":
+                    raise RuntimeError("Variation reset failed")
+                if start_fen != STANDARD_START_FEN:
+                    set_fen(self.engine, start_fen)
+                for mv in moves_to_replay:
+                    if send_move_to_engine(self.engine, mv) != "MOVE_OK":
+                        raise RuntimeError(f"Variation replay failed on {mv}")
+                board, moves, status, turn = get_position(self.engine)
+                engine_eval = get_engine_evaluation(self.engine)
+                ai_eval = self._compute_live_ai_eval(status, turn)
+            if not self.closing:
+                self.root.after(
+                    0,
+                    lambda: self._apply_variation_state(board, moves, status, turn, engine_eval, ai_eval),
+                )
+        except Exception as exc:
+            if not self.closing:
+                self.root.after(0, lambda err=str(exc): self._handle_move_error("Variation Error", err))
+
+    def _apply_variation_state(self, board, moves, status, turn, engine_eval, ai_eval):
+        if self.closing:
+            return
+        self.engine_busy = False
+        if not self.variation_mode:
+            return
+        self.board = [r[:] for r in board]
+        self.legal_moves = list(moves)
+        self.game_status = status
+        self.white_turn = (turn == "WHITE")
+        if self.variation_snapshots and 0 <= self.variation_view_idx < len(self.variation_snapshots):
+            self.variation_snapshots[self.variation_view_idx]["legal_moves"] = list(moves)
+        self.update_evaluation_panel(self.board, engine_eval=engine_eval, ai_eval=ai_eval)
+        self._update_opening_banner(self.view_index)
+        self._update_controls()
+        self.draw_board()
+
+    def play_variation_move(self, move):
+        if not self.variation_mode or self.engine_busy:
+            return
+        board_before = [r[:] for r in self.board]
+        moves_before = list(self.legal_moves)
+        self.engine_busy = True
+        self._update_controls()
+
+        def worker():
+            try:
+                anchor = self.variation_anchor or 0
+                base_moves = list(self.move_history[:anchor])
+                cur_var = list(self.variation_moves[:self.variation_view_idx])
+                start_fen = self.initial_fen or STANDARD_START_FEN
+                cap = get_captured_piece(board_before, move)
+                with self.engine_lock:
+                    self._ensure_engine_alive(replay_state=False)
+                    self.engine.stdin.write("NEW_GAME\n")
+                    self.engine.stdin.flush()
+                    if self.engine.stdout.readline().strip() != "NEW_GAME_OK":
+                        raise RuntimeError("Variation engine reset failed")
+                    if start_fen != STANDARD_START_FEN:
+                        set_fen(self.engine, start_fen)
+                    for past_mv in base_moves + cur_var:
+                        if send_move_to_engine(self.engine, past_mv) != "MOVE_OK":
+                            raise RuntimeError(f"Variation state replay failed at {past_mv}")
+                    if send_move_to_engine(self.engine, move) != "MOVE_OK":
+                        raise RuntimeError(f"Illegal variation move: {move}")
+                    board, moves, status, turn = get_position(self.engine)
+                    engine_eval = get_engine_evaluation(self.engine)
+                    ai_eval = self._compute_live_ai_eval(status, turn)
+                san_text = format_san_move(board_before, moves_before, move, next_status=status)
+                snap = {
+                    "board": [r[:] for r in board],
+                    "status": status,
+                    "white_turn": (turn == "WHITE"),
+                    "last_move": move,
+                    "engine_eval": engine_eval,
+                    "ai_eval": ai_eval,
+                    "legal_moves": list(moves),
+                    "captured_by_white": list(self.captured_by_white) + ([cap] if cap and cap.islower() else []),
+                    "captured_by_black": list(self.captured_by_black) + ([cap] if cap and cap.isupper() else []),
+                }
+                if not self.closing:
+                    def finish():
+                        self.engine_busy = False
+                        if not self.variation_mode:
+                            return
+                        keep_n = self.variation_view_idx
+                        self.variation_moves = list(self.variation_moves[:keep_n]) + [move]
+                        self.variation_san = list(self.variation_san[:keep_n]) + [san_text]
+                        self.variation_snapshots = list(self.variation_snapshots[: keep_n + 1]) + [snap]
+                        self.variation_view_idx = len(self.variation_snapshots) - 1
+                        self.board = [r[:] for r in board]
+                        self.legal_moves = list(moves)
+                        self.game_status = status
+                        self.white_turn = (turn == "WHITE")
+                        self.last_move = move
+                        self.captured_by_white = list(snap["captured_by_white"])
+                        self.captured_by_black = list(snap["captured_by_black"])
+                        self.selected_square = None
+                        self.selected_moves = []
+                        play_sound("capture" if cap else "move", self.sound_enabled)
+                        self.update_evaluation_panel(self.board, engine_eval=engine_eval, ai_eval=ai_eval)
+                        self._update_opening_banner(self.view_index)
+                        self._update_controls()
+                        self.draw_board()
+                    self.root.after(0, finish)
+            except Exception as exc:
+                if not self.closing:
+                    self.root.after(0, lambda err=str(exc): self._handle_move_error("Variation Move Error", err))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def on_sidebar_difficulty_change(self, _choice=None):
         self._save_preferences()
@@ -2069,6 +2261,7 @@ class GambitUI:
             self.flip_button,
             self.draw_button,
             self.autoplay_button,
+            self.whatif_button,
         ):
             btn.configure(bg=t["btn_bg"], fg=t["text"], activebackground=t["btn_active"])
 
@@ -2168,57 +2361,8 @@ class GambitUI:
             target_idx = white_idx
 
         self._cancel_animation()
+        self._exit_variation_if_active()
         self._apply_view_index(target_idx)
-
-    def _draw_eval_graph(self):
-        if not hasattr(self, "eval_graph"):
-            return
-        gw = self.eval_graph.winfo_width()
-        gh = self.eval_graph.winfo_height()
-        if gw <= 4 or gh <= 4:
-            return
-
-        self.eval_graph.delete("all")
-        t = self.theme
-        mid_y = gh / 2.0
-        self.eval_graph.create_rectangle(0, 0, gw, mid_y, fill=t["graph_top"], outline="")
-        self.eval_graph.create_rectangle(0, mid_y, gw, gh, fill=t["graph_bottom"], outline="")
-        self.eval_graph.create_line(0, mid_y, gw, mid_y, fill=t["border"], width=1)
-
-        n = len(self.eval_history)
-        if n == 0:
-            return
-
-        col_w = gw / max(1, n)
-        for idx, score_pawns in enumerate(self.eval_history):
-            clamped = max(-8.0, min(8.0, float(score_pawns)))
-            x1 = idx * col_w
-            x2 = max(x1 + 1.5, (idx + 1) * col_w)
-            bar_h = (abs(clamped) / 8.0) * (mid_y - 2)
-            if clamped >= 0:
-                self.eval_graph.create_rectangle(
-                    x1, mid_y - bar_h, x2, mid_y,
-                    fill="#E2E8F0" if self.sidebar_theme_name != "Arctic Light" else "#0F766E",
-                    outline=""
-                )
-            else:
-                self.eval_graph.create_rectangle(
-                    x1, mid_y, x2, mid_y + bar_h,
-                    fill="#64748B", outline=""
-                )
-
-        if 0 <= self.view_index < n:
-            mx = (self.view_index + 0.5) * col_w
-            self.eval_graph.create_line(mx, 0, mx, gh, fill=t["accent_badge_fg"], width=2)
-
-    def on_eval_graph_click(self, event):
-        if self.engine_busy or not self.position_history or not self.eval_history:
-            return
-        gw = max(1, self.eval_graph.winfo_width())
-        idx = int((event.x / gw) * len(self.eval_history))
-        idx = max(0, min(len(self.position_history) - 1, idx))
-        self._cancel_animation()
-        self._apply_view_index(idx)
 
     def export_pgn(self, save_dialog=True, copy_clipboard=True):
         white_name = (
@@ -2427,6 +2571,7 @@ class GambitUI:
                     "last_move": None,
                     "engine_eval": engine_eval,
                     "ai_eval": ai_eval,
+                    "legal_moves": list(legal),
                     "captured_by_white": [],
                     "captured_by_black": [],
                 })
@@ -2465,6 +2610,7 @@ class GambitUI:
                         "last_move": uci,
                         "engine_eval": next_engine_eval,
                         "ai_eval": int(next_ai_eval),
+                        "legal_moves": list(next_legal),
                         "captured_by_white": list(caps_w),
                         "captured_by_black": list(caps_b),
                     })
@@ -2612,6 +2758,8 @@ class GambitUI:
             return
         self._cancel_animation()
         self._stop_autoplay()
+        self._exit_variation_if_active()
+        self._close_lan_session()
         self._game_saved = False
         self._game_generation += 1
         self.puzzle_feedback = ""
@@ -2689,136 +2837,6 @@ class GambitUI:
         }
         if save_completed_game_record(record, path=self.games_path):
             self._game_saved = True
-
-    def open_game_library(self):
-        if self.engine_busy or self.animating or self.review_busy:
-            return
-        games = load_saved_games(self.games_path) if self.games_path else []
-        stats = compute_player_stats(games)
-        t = self.theme
-        self._in_modal = True
-        self._stop_clock()
-        chosen_pgn = {"value": None}
-        try:
-            dialog = tk.Toplevel(self.root)
-            dialog.title("Saved Games & Player Stats")
-            dialog.resizable(False, False)
-            dialog.configure(bg=t["sidebar"])
-            dialog.transient(self.root)
-            dialog.grab_set()
-
-            tk.Label(
-                dialog,
-                text="Game Library & Stats",
-                font=("Segoe UI", 13, "bold"),
-                fg=t["text"],
-                bg=t["sidebar"],
-                padx=20
-            ).pack(pady=(14, 6))
-
-            stats_card = tk.Frame(
-                dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8
-            )
-            stats_card.pack(fill="x", padx=20, pady=(0, 10))
-            tk.Label(
-                stats_card,
-                text=(
-                    f"Total Saved: {stats['total']}   |   "
-                    f"PvAI W-D-L: {stats['wins']}-{stats['draws']}-{stats['losses']}   |   "
-                    f"Win Rate: {stats['win_rate']:.1f}%"
-                ),
-                font=("Segoe UI", 9, "bold"),
-                fg=t["accent_soft"],
-                bg=t["card"]
-            ).pack(fill="x")
-
-            list_frame = tk.Frame(dialog, bg=t["list_bg"], highlightthickness=1, highlightbackground=t["border"])
-            list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
-            scroll = tk.Scrollbar(list_frame)
-            scroll.pack(side="right", fill="y")
-            listbox = tk.Listbox(
-                list_frame,
-                width=64,
-                height=10,
-                font=("Consolas", 9),
-                bg=t["list_bg"],
-                fg=t["text"],
-                selectbackground=t["accent_blue"],
-                selectforeground="#FFFFFF",
-                bd=0,
-                highlightthickness=0,
-                yscrollcommand=scroll.set
-            )
-            listbox.pack(side="left", fill="both", expand=True, padx=6, pady=4)
-            scroll.config(command=listbox.yview)
-
-            if not games:
-                listbox.insert(tk.END, "  No completed games saved yet. Finish a game to log it here.")
-            else:
-                for g in games:
-                    ts = g.get("timestamp", "")
-                    res = g.get("result", "*")
-                    out = g.get("outcome", "")
-                    op = g.get("opening", "Chess")
-                    mc = g.get("moves_count", 0)
-                    md = g.get("mode", "PvAI")
-                    listbox.insert(tk.END, f"{ts} | {md:<4} | {res:<7} ({out:<4}) | {mc:>2} plies | {op}")
-
-            btn_row = tk.Frame(dialog, bg=t["sidebar"], padx=20)
-            btn_row.pack(fill="x", pady=(0, 14))
-
-            def on_load_selected():
-                sel = listbox.curselection()
-                if not sel or not games:
-                    return
-                idx = sel[0]
-                if 0 <= idx < len(games) and games[idx].get("pgn"):
-                    chosen_pgn["value"] = games[idx]["pgn"]
-                    dialog.destroy()
-
-            tk.Button(
-                btn_row,
-                text="Load Selected Game",
-                font=("Segoe UI", 10, "bold"),
-                bg=t["accent_blue"],
-                fg="#FFFFFF",
-                relief="flat",
-                bd=0,
-                pady=6,
-                padx=14,
-                cursor="hand2",
-                state="normal" if games else "disabled",
-                command=on_load_selected
-            ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-
-            tk.Button(
-                btn_row,
-                text="Close",
-                font=("Segoe UI", 10),
-                bg=t["btn_bg"],
-                fg=t["text"],
-                relief="flat",
-                bd=0,
-                pady=6,
-                padx=14,
-                cursor="hand2",
-                command=dialog.destroy
-            ).pack(side="left", padx=(4, 0))
-
-            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
-            dialog.update_idletasks()
-            x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
-            y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
-            dialog.geometry(f"+{max(0, x)}+{max(0, y)}")
-            dialog.lift()
-            self.root.wait_window(dialog)
-        finally:
-            self._in_modal = False
-
-        if chosen_pgn["value"]:
-            self.load_pgn(chosen_pgn["value"])
-        else:
-            self._start_clock()
 
     def prompt_load_fen(self):
         if self.engine_busy or self.animating:
@@ -2952,6 +2970,8 @@ class GambitUI:
             return
         self._cancel_animation()
         self._stop_autoplay()
+        self._exit_variation_if_active()
+        self._close_lan_session()
         self._game_saved = False
         self._game_generation += 1
         self.puzzle_feedback = ""
@@ -3227,6 +3247,42 @@ class GambitUI:
                 command=lambda: select(MODE_AIVAI)
             ).pack(fill="x", pady=4)
 
+            extra_row = tk.Frame(btn_frame, bg=THEME["sidebar"])
+            extra_row.pack(fill="x", pady=(4, 2))
+            extra_action = {"fn": None}
+
+            def trigger_extra(fn):
+                extra_action["fn"] = fn
+                dialog.destroy()
+
+            tk.Button(
+                extra_row,
+                text="🌐 LAN 1v1...",
+                font=("Segoe UI", 9, "bold"),
+                bg=THEME["btn_bg"],
+                fg=THEME["accent_soft"],
+                activebackground=THEME["btn_active"],
+                relief="flat",
+                bd=0,
+                pady=6,
+                cursor="hand2",
+                command=lambda: trigger_extra(self.open_lan_dialog)
+            ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+            tk.Button(
+                extra_row,
+                text="🎓 Drills & Coord Quiz...",
+                font=("Segoe UI", 9, "bold"),
+                bg=THEME["btn_bg"],
+                fg=THEME["accent_soft"],
+                activebackground=THEME["btn_active"],
+                relief="flat",
+                bd=0,
+                pady=6,
+                cursor="hand2",
+                command=lambda: trigger_extra(self.open_drill_picker_dialog)
+            ).pack(side="left", fill="x", expand=True, padx=(4, 0))
+
             if allow_cancel:
                 tk.Button(
                     btn_frame,
@@ -3263,6 +3319,10 @@ class GambitUI:
             self.root.wait_window(dialog)
         finally:
             self._in_modal = False
+
+        if extra_action["fn"] is not None:
+            self.root.after(10, extra_action["fn"])
+            return None
 
         return chosen["result"]
 
@@ -3306,15 +3366,16 @@ class GambitUI:
         can_resign = (
             not self.engine_busy
             and not self.animating
+            and not self.variation_mode
             and bool(self.board)
             and self.is_viewing_live()
             and self.game_status not in GAME_OVER_STATUSES
-            and self.game_mode in (MODE_PVAI, MODE_PVP)
+            and self.game_mode in (MODE_PVAI, MODE_PVP, MODE_LAN)
         )
         self.resign_button.config(
             state="normal" if can_resign else "disabled"
         )
-        can_draw = can_resign and (self.game_mode == MODE_PVP)
+        can_draw = can_resign and (self.game_mode in (MODE_PVP, MODE_LAN))
         self.draw_button.config(
             state="normal" if can_draw else "disabled"
         )
@@ -3322,24 +3383,34 @@ class GambitUI:
             not self.engine_busy
             and not self.animating
             and bool(self.board)
-            and self.is_viewing_live()
+            and (self.is_viewing_live() or self.variation_mode)
             and self.game_status not in GAME_OVER_STATUSES
-            and self.game_mode != MODE_AIVAI
+            and self.game_mode not in (MODE_AIVAI, MODE_LAN)
         )
         self.hint_button.config(
             state="normal" if can_hint else "disabled"
         )
 
-        can_back = (
-            not self.engine_busy
-            and len(self.position_history) > 1
-            and self.view_index > 0
-        )
-        can_forward = (
-            not self.engine_busy
-            and len(self.position_history) > 1
-            and self.view_index < len(self.position_history) - 1
-        )
+        if self.variation_mode:
+            can_back = not self.engine_busy and self.variation_view_idx > 0
+            can_forward = (
+                not self.engine_busy
+                and self.variation_view_idx < len(self.variation_snapshots) - 1
+            )
+            can_live = not self.engine_busy
+        else:
+            can_back = (
+                not self.engine_busy
+                and len(self.position_history) > 1
+                and self.view_index > 0
+            )
+            can_forward = (
+                not self.engine_busy
+                and len(self.position_history) > 1
+                and self.view_index < len(self.position_history) - 1
+            )
+            can_live = can_forward
+
         self.back_button.config(
             state="normal" if can_back else "disabled"
         )
@@ -3347,11 +3418,12 @@ class GambitUI:
             state="normal" if can_forward else "disabled"
         )
         self.live_button.config(
-            state="normal" if can_forward else "disabled"
+            state="normal" if can_live else "disabled"
         )
         can_review = (
             not self.engine_busy
             and not self.review_busy
+            and not self.variation_mode
             and len(self.move_history) > 0
             and self.game_mode != MODE_PUZZLE
         )
@@ -3363,11 +3435,27 @@ class GambitUI:
             can_auto = (
                 not self.engine_busy
                 and not self.review_busy
+                and not self.variation_mode
                 and len(self.position_history) > 1
             )
             self.autoplay_button.config(
                 text="⏹ Pause" if self.autoplaying else "▶ Auto",
                 state="normal" if can_auto else "disabled",
+            )
+        if hasattr(self, "whatif_button"):
+            can_whatif = (
+                not self.engine_busy
+                and not self.review_busy
+                and not self.animating
+                and len(self.position_history) > 0
+                and self.game_mode not in (MODE_PUZZLE, MODE_LAN)
+                and (self.variation_mode or self.position_history[max(0, self.view_index)]["status"] not in GAME_OVER_STATUSES)
+            )
+            self.whatif_button.config(
+                text="🌿 Exit What-If" if self.variation_mode else "🌿 What-If",
+                bg=self.theme["accent_badge_bg"] if self.variation_mode else self.theme["btn_bg"],
+                fg=self.theme["accent_badge_fg"] if self.variation_mode else self.theme["text"],
+                state="normal" if can_whatif else "disabled",
             )
         if self.game_mode == MODE_PUZZLE:
             self.play_from_here_button.config(
@@ -3380,9 +3468,11 @@ class GambitUI:
                 not self.engine_busy
                 and not self.review_busy
                 and not self.animating
+                and not self.variation_mode
                 and len(self.position_history) > 1
                 and 0 <= self.view_index < len(self.position_history)
                 and self.position_history[self.view_index]["status"] not in GAME_OVER_STATUSES
+                and self.game_mode != MODE_LAN
                 and (
                     (not self.is_viewing_live())
                     or self.game_mode == MODE_PVP
@@ -3393,152 +3483,6 @@ class GambitUI:
                 command=self.play_from_here,
                 state="normal" if can_play_here else "disabled"
             )
-
-    def _draw_eval_bar(self, score):
-        bar_width = self.eval_bar.winfo_width()
-        bar_height = self.eval_bar.winfo_height()
-        if bar_width <= 1 or bar_height <= 1:
-            return
-
-        self.eval_bar.delete("all")
-        ratio = compute_advantage_ratio(score)
-        split_x = int(bar_width * ratio)
-
-        self.eval_bar.create_rectangle(
-            0, 0, split_x, bar_height,
-            fill="#F8FAFC",
-            outline=""
-        )
-        self.eval_bar.create_rectangle(
-            split_x, 0, bar_width, bar_height,
-            fill=self.theme["list_bg"],
-            outline=""
-        )
-        mid_x = bar_width // 2
-        self.eval_bar.create_line(
-            mid_x, 0, mid_x, bar_height,
-            fill="#64748B",
-            width=1
-        )
-
-    def _draw_board_eval_bar(self, score):
-        if not hasattr(self, "board_eval_bar") or not self.show_eval_bar:
-            return
-        bw = self.board_eval_bar.winfo_width()
-        bh = self.board_eval_bar.winfo_height()
-        if bw <= 1 or bh <= 1:
-            return
-
-        self.board_eval_bar.delete("all")
-        ratio = compute_advantage_ratio(score)
-        white_fill = "#F8FAFC"
-        black_fill = "#0F172A"
-
-        if self.board_flipped:
-            split_y = int(bh * ratio)
-            self.board_eval_bar.create_rectangle(0, 0, bw, split_y, fill=white_fill, outline="")
-            self.board_eval_bar.create_rectangle(0, split_y, bw, bh, fill=black_fill, outline="")
-        else:
-            split_y = int(bh * (1.0 - ratio))
-            self.board_eval_bar.create_rectangle(0, 0, bw, split_y, fill=black_fill, outline="")
-            self.board_eval_bar.create_rectangle(0, split_y, bw, bh, fill=white_fill, outline="")
-
-        mid_y = bh // 2
-        self.board_eval_bar.create_line(0, mid_y, bw, mid_y, fill="#64748B", width=1)
-
-        if abs(self.ai_eval_cp) >= 90000:
-            mate_in = max(1, (100000 - abs(self.ai_eval_cp) + 1) // 2)
-            badge_txt = f"M{mate_in}" if abs(self.ai_eval_cp) < 100000 else "M"
-        else:
-            badge_txt = f"{abs(score):.1f}"
-        white_ahead = score >= 0
-        white_at_bottom = not self.board_flipped
-        put_bottom = (white_ahead == white_at_bottom)
-        txt_y = bh - 10 if put_bottom else 10
-        txt_fg = "#0F172A" if white_ahead else "#E2E8F0"
-        self.board_eval_bar.create_text(
-            bw / 2, txt_y, text=badge_txt, font=("Consolas", 7, "bold"), fill=txt_fg
-        )
-
-    def _format_live_ai_display(self, ai_cp):
-        """Format White-perspective AI+ centipawn/mate score for the headline and eval bar."""
-        if abs(ai_cp) >= 100000:
-            if ai_cp > 0:
-                return "White wins (Mate)", "WHITE", 20.0, "+M0"
-            return "Black wins (Mate)", "BLACK", -20.0, "-M0"
-        if abs(ai_cp) >= 90000:
-            mate_in = max(1, (100000 - abs(ai_cp) + 1) // 2)
-            if ai_cp > 0:
-                return f"White has Mate in M{mate_in}", "WHITE", 20.0, f"+M{mate_in}"
-            return f"Black has Mate in M{mate_in}", "BLACK", -20.0, f"-M{mate_in}"
-        ai_pawns = ai_cp / 100.0
-        headline, side, _ = format_evaluation_summary(ai_pawns)
-        ai_sign = "+" if ai_pawns > 0 else ""
-        return headline, side, ai_pawns, f"{ai_sign}{ai_pawns:.2f}"
-
-    def update_evaluation_panel(self, board, engine_eval=None, ai_eval=None):
-        if self.closing or not board:
-            return
-
-        if engine_eval is not None:
-            self.engine_eval = engine_eval
-        if ai_eval is not None:
-            self.ai_eval_cp = int(ai_eval)
-        elif engine_eval is None and not self.position_history:
-            self.ai_eval_cp = int(round(evaluate_board(board)))
-
-        material = analyze_material(board)
-        material_score = material["score"]
-        self.current_material_score = material_score
-
-        headline, side, bar_score, ai_display = self._format_live_ai_display(self.ai_eval_cp)
-        self.current_eval_score = bar_score
-
-        t = self.theme
-        dark_colors = {
-            "WHITE": t["headline_white"],
-            "BLACK": t["headline_black"],
-            "EQUAL": t["headline_equal"],
-        }
-        self.eval_headline_label.config(
-            text=headline,
-            fg=dark_colors.get(side, t["headline_equal"])
-        )
-        self._draw_eval_bar(bar_score)
-        self._draw_board_eval_bar(bar_score)
-
-        self.ai_eval_label.config(
-            text=f"AI Positional Eval (Search AI+): {ai_display}"
-        )
-
-        cpp_score = self.engine_eval if engine_eval is None else engine_eval
-        cpp_sign = "+" if cpp_score > 0 else ""
-        self.engine_eval_label.config(
-            text=f"C++ Engine Eval (material-only): {cpp_sign}{cpp_score:.1f}"
-        )
-
-        wc = material["white_counts"]
-        bc = material["black_counts"]
-        self.white_material_label.config(
-            text=(
-                f"W: Q{wc['Q']} R{wc['R']} "
-                f"B{wc['B']} N{wc['N']} P{wc['P']}"
-            )
-        )
-        self.black_material_label.config(
-            text=(
-                f"B: q{bc['Q']} r{bc['R']} "
-                f"b{bc['B']} n{bc['N']} p{bc['P']}"
-            )
-        )
-
-        mat_sign = "+" if material_score > 0 else ""
-        self.material_diff_label.config(
-            text=(
-                f"{material['explanation']} "
-                f"({mat_sign}{material_score:.1f} pts)"
-            )
-        )
 
     def update_position(
         self,
@@ -3598,6 +3542,7 @@ class GambitUI:
             "last_move": self.last_move,
             "engine_eval": self.engine_eval if engine_eval is None else engine_eval,
             "ai_eval": resolved_ai_cp,
+            "legal_moves": list(moves),
             "captured_by_white": list(self.captured_by_white),
             "captured_by_black": list(self.captured_by_black),
         }
@@ -3715,12 +3660,37 @@ class GambitUI:
             return False
         if self.animating:
             self._cancel_animation()
+        if self.variation_mode:
+            return (
+                self.game_status not in GAME_OVER_STATUSES
+                and bool(self.board)
+            )
         return (
             self.is_viewing_live()
             and self.game_status not in GAME_OVER_STATUSES
             and can_human_interact(self.game_mode, self.white_turn, self.human_color)
             and bool(self.board)
         )
+
+    def _resolve_target_moves(self, candidate_moves, target_square):
+        exact = [m for m in candidate_moves if m[2:4] == target_square]
+        if exact:
+            return exact
+        # Convenience for Chess960 castling: allow clicking g1/c1/g8/c8 as well as rook square
+        if len(candidate_moves) > 0 and target_square in ("g1", "c1", "g8", "c8"):
+            from_sq = candidate_moves[0][:2]
+            fr, fc = notation_to_coords(from_sq)
+            if self.board and self.board[fr][fc] in ("K", "k"):
+                expect_rank = "1" if self.board[fr][fc] == "K" else "8"
+                if target_square[1] == expect_rank:
+                    want_ks = (target_square[0] == "g")
+                    for m in candidate_moves:
+                        tr, tc = notation_to_coords(m[2:4])
+                        rook_ch = "R" if expect_rank == "1" else "r"
+                        if tr == fr and self.board[tr][tc] == rook_ch:
+                            if (tc > fc) == want_ks:
+                                return [m]
+        return []
 
     def _handle_square_click(self, clicked_square, row, col):
         if self.selected_square is None:
@@ -3740,10 +3710,7 @@ class GambitUI:
             self.draw_board()
             return
 
-        same_destination = [
-            move for move in self.selected_moves
-            if move[2:4] == clicked_square
-        ]
+        same_destination = self._resolve_target_moves(self.selected_moves, clicked_square)
 
         if same_destination:
             move_found = same_destination[0]
@@ -3932,10 +3899,7 @@ class GambitUI:
             return
 
         _, _, target_square = coords
-        same_destination = [
-            move for move in state["moves"]
-            if move[2:4] == target_square
-        ]
+        same_destination = self._resolve_target_moves(state["moves"], target_square)
         if not same_destination:
             if target_square != state["from_sq"]:
                 self.selected_square = None
@@ -4040,6 +4004,11 @@ class GambitUI:
         if self.animating:
             self._cancel_animation()
 
+        if self.variation_mode and self.game_mode not in (MODE_PUZZLE, MODE_LAN):
+            if self.game_status not in GAME_OVER_STATUSES:
+                self.play_variation_move(move)
+            return
+
         if (
             not self.is_viewing_live()
             or self.game_status in GAME_OVER_STATUSES
@@ -4131,6 +4100,9 @@ class GambitUI:
             )
             anim_pair = (move[:2], move[2:4]) if (animate and len(move) >= 4) else None
 
+            if self.game_mode == MODE_LAN and self.lan_session and self.lan_session.connected:
+                self.lan_session.send("MOVE", uci=move)
+
             if not self.closing:
                 self.root.after(
                     0,
@@ -4190,11 +4162,33 @@ class GambitUI:
                     if active_gen != self._game_generation or self.closing:
                         return
                     self._ensure_engine_alive(replay_state=True)
-                    ai_move, _, _ = get_cpp_best_move(
-                        self.engine,
-                        depth=depth,
-                        time_limit_ms=time_limit_ms
+                    ai_move = None
+                    use_ext = (
+                        getattr(self, "use_external_uci", False)
+                        and bool(getattr(self, "external_uci_path", ""))
+                        and (self.game_mode != MODE_AIVAI or turn == "BLACK")
                     )
+                    if use_ext:
+                        try:
+                            ext = self._get_or_start_external_uci()
+                            ext_mv, _, _ = ext.search(
+                                fen=self.initial_fen,
+                                moves=list(self.move_history),
+                                depth=depth,
+                                movetime_ms=time_limit_ms,
+                                white_to_move=(turn == "WHITE"),
+                            )
+                            if ext_mv in moves_before:
+                                ai_move = ext_mv
+                        except Exception:
+                            ai_move = None
+
+                    if ai_move is None:
+                        ai_move, _, _ = get_cpp_best_move(
+                            self.engine,
+                            depth=depth,
+                            time_limit_ms=time_limit_ms
+                        )
 
                     if ai_move is None and moves_before:
                         ai_move = self.ai.find_best_move(
@@ -4292,13 +4286,18 @@ class GambitUI:
         if (
             self.engine_busy
             or self.animating
+            or self.variation_mode
             or not self.board
             or not self.is_viewing_live()
             or self.game_status in GAME_OVER_STATUSES
+            or self.game_mode not in (MODE_PVAI, MODE_PVP, MODE_LAN)
         ):
             return
 
-        resigning_side = "White" if self.white_turn else "Black"
+        if self.game_mode == MODE_LAN:
+            resigning_side = "White" if self.human_color == HUMAN_COLOR_WHITE else "Black"
+        else:
+            resigning_side = "White" if self.white_turn else "Black"
         if confirm:
             ok = messagebox.askyesno(
                 "Resign Game",
@@ -4311,9 +4310,16 @@ class GambitUI:
         self.selected_square = None
         self.selected_moves = []
         self.hint_move = None
-        self.game_status = (
-            "RESIGNED_WHITE" if self.white_turn else "RESIGNED_BLACK"
-        )
+        if self.game_mode == MODE_LAN:
+            self.game_status = (
+                "RESIGNED_WHITE" if self.human_color == HUMAN_COLOR_WHITE else "RESIGNED_BLACK"
+            )
+            if self.lan_session and self.lan_session.connected:
+                self.lan_session.send("RESIGN", side=self.human_color)
+        else:
+            self.game_status = (
+                "RESIGNED_WHITE" if self.white_turn else "RESIGNED_BLACK"
+            )
         if self.position_history:
             self.position_history[-1]["status"] = self.game_status
         self._maybe_autosave_completed_game()
@@ -4326,11 +4332,19 @@ class GambitUI:
         if (
             self.engine_busy
             or self.animating
+            or self.variation_mode
             or not self.board
             or not self.is_viewing_live()
             or self.game_status in GAME_OVER_STATUSES
-            or self.game_mode != MODE_PVP
+            or self.game_mode not in (MODE_PVP, MODE_LAN)
         ):
+            return
+
+        if self.game_mode == MODE_LAN:
+            if confirm and not messagebox.askyesno("Offer Draw", "Send a draw offer to your LAN opponent?"):
+                return
+            if self.lan_session and self.lan_session.connected:
+                self.lan_session.send("DRAW_OFFER", side=self.human_color)
             return
 
         if confirm:
@@ -4358,80 +4372,23 @@ class GambitUI:
         if self.prompt_mode_on_start and not self.closing:
             self.root.after(240, self.show_post_game_summary)
 
-    def request_hint(self):
-        if (
-            self.engine_busy
-            or self.animating
-            or not self.board
-            or not self.is_viewing_live()
-            or self.game_status in GAME_OVER_STATUSES
-            or self.game_mode == MODE_AIVAI
-        ):
-            return
-
-        if self.game_mode == MODE_PUZZLE:
-            pz = PUZZLES[self.puzzle_index % len(PUZZLES)]
-            if 0 <= self.puzzle_step < len(pz["moves"]):
-                sol_mv = pz["moves"][self.puzzle_step]
-                self.hint_move = sol_mv
-                self.hint_moves = [(sol_mv, 0)]
-                self.draw_board()
-            return
-
-        self.engine_busy = True
-        self._update_controls()
-        threading.Thread(
-            target=self._process_hint,
-            daemon=True
-        ).start()
-
-    def _process_hint(self):
-        try:
-            with self.engine_lock:
-                self._ensure_engine_alive(replay_state=True)
-                top_lines = get_multi_pv_with_engine(
-                    self.engine,
-                    k=3,
-                    depth=4,
-                    time_limit_ms=900,
-                )
-                if not top_lines:
-                    single, sc, _ = get_cpp_best_move(
-                        self.engine, depth=4, time_limit_ms=900
-                    )
-                    top_lines = [(single, sc)] if single else []
-            if not self.closing:
-                self.root.after(
-                    0,
-                    lambda lines=top_lines: self._apply_hint(lines)
-                )
-        except Exception:
-            if not self.closing:
-                self.root.after(
-                    0,
-                    lambda: self._apply_hint([])
-                )
-
-    def _apply_hint(self, hint_lines):
-        if self.closing:
-            return
-        self.engine_busy = False
-        if isinstance(hint_lines, str):
-            hint_lines = [(hint_lines, 0)]
-        self.hint_moves = list(hint_lines or [])
-        self.hint_move = self.hint_moves[0][0] if self.hint_moves else None
-        self._update_opening_banner(self.view_index)
-        self._update_controls()
-        self.draw_board()
+    def _active_training_deck(self):
+        return get_training_deck(getattr(self, "training_category", "Tactics"))
 
     def _update_opening_banner(self, upto_ply=None):
         if not hasattr(self, "opening_label"):
             return
+        if self.variation_mode:
+            var_line = " ".join(self.variation_san) if self.variation_san else "Click any piece to explore"
+            self.opening_label.config(text=f"What-If ({len(self.variation_moves)}): {var_line}")
+            return
         if self.game_mode == MODE_PUZZLE:
-            pz = PUZZLES[self.puzzle_index % len(PUZZLES)]
+            deck = self._active_training_deck()
+            pz = deck[self.puzzle_index % len(deck)]
             status_msg = self.puzzle_feedback or f"Find best move ({pz['theme']})"
+            cat_tag = getattr(self, "training_category", "Tactics")
             self.opening_label.config(
-                text=f"Puzzle #{pz['id']}/{len(PUZZLES)}: {status_msg} · 🔥{self.puzzle_streak}"
+                text=f"{cat_tag} #{self.puzzle_index % len(deck) + 1}/{len(deck)}: {status_msg} · 🔥{self.puzzle_streak}"
             )
             return
         if self.hint_moves:
@@ -4463,19 +4420,27 @@ class GambitUI:
         else:
             self.opening_label.config(text=f"Opening: {self.opening_name}")
 
-    # ---------------- PUZZLES, AUTO-PLAY & SUMMARY ----------------
+    # ---------------- PUZZLES, DRILLS, AUTO-PLAY & VARIATIONS ----------------
 
-    def start_puzzle(self, index=None):
-        if self.engine_busy or self.closing or not PUZZLES:
+    def start_puzzle(self, index=None, category=None):
+        if self.engine_busy or self.closing:
+            return
+        if category is not None:
+            self.training_category = category
+        deck = self._active_training_deck()
+        if not deck:
             return
         if index is not None:
-            self.puzzle_index = int(index) % len(PUZZLES)
+            self.puzzle_index = int(index) % len(deck)
+        else:
+            self.puzzle_index = self.puzzle_index % len(deck)
         self._stop_clock()
         self._stop_autoplay()
+        self._exit_variation_if_active()
         self._game_generation += 1
         self.engine_busy = True
         self._update_controls()
-        pz = dict(PUZZLES[self.puzzle_index % len(PUZZLES)])
+        pz = dict(deck[self.puzzle_index])
         threading.Thread(
             target=self._load_puzzle_worker,
             args=(pz,),
@@ -4483,7 +4448,8 @@ class GambitUI:
         ).start()
 
     def next_puzzle(self):
-        self.puzzle_index = (self.puzzle_index + 1) % len(PUZZLES)
+        deck = self._active_training_deck()
+        self.puzzle_index = (self.puzzle_index + 1) % max(1, len(deck))
         self.start_puzzle(self.puzzle_index)
 
     def _load_puzzle_worker(self, pz):
@@ -4514,6 +4480,7 @@ class GambitUI:
         if self.closing:
             return
         self._cancel_animation()
+        self._exit_variation_if_active()
         self._game_saved = True
         self.game_mode = MODE_PUZZLE
         self.human_color = HUMAN_COLOR_WHITE if turn == "WHITE" else HUMAN_COLOR_BLACK
@@ -4542,7 +4509,8 @@ class GambitUI:
         self.review_best_move = None
         self.view_index = -1
 
-        self.mode_label.config(text=f"Mode: {GAME_MODE_LABELS[MODE_PUZZLE]}")
+        cat_tag = getattr(self, "training_category", "Tactics")
+        self.mode_label.config(text=f"Mode: {GAME_MODE_LABELS[MODE_PUZZLE]} ({cat_tag})")
         self._refresh_mode_buttons()
         self._reset_clocks("Untimed")
         self.update_move_history()
@@ -4553,7 +4521,8 @@ class GambitUI:
     ):
         if self.closing or self.game_mode != MODE_PUZZLE:
             return
-        pz = PUZZLES[self.puzzle_index % len(PUZZLES)]
+        deck = self._active_training_deck()
+        pz = deck[self.puzzle_index % len(deck)]
         solution = pz["moves"]
         expected = solution[self.puzzle_step] if self.puzzle_step < len(solution) else None
         is_final_step = (self.puzzle_step >= len(solution) - 1)
@@ -4575,7 +4544,10 @@ class GambitUI:
         self.puzzle_step += 1
         if self.puzzle_step >= len(solution):
             self.puzzle_streak += 1
-            self.puzzle_solved += 1
+            if getattr(self, "training_category", "Tactics") == "Tactics":
+                self.puzzle_solved += 1
+            else:
+                self.drill_solved += 1
             if self.puzzle_streak > self.puzzle_best_streak:
                 self.puzzle_best_streak = self.puzzle_streak
             self._save_preferences()
@@ -4668,248 +4640,6 @@ class GambitUI:
             self._autoplay_after_id = self.root.after(750, self._autoplay_step)
         else:
             self._stop_autoplay()
-
-    def show_post_game_summary(self, force=False):
-        if self.closing or (not force and not self.prompt_mode_on_start):
-            return
-        if self.game_status not in GAME_OVER_STATUSES:
-            return
-        headline, _ = format_status_text(
-            self.game_status,
-            self.white_turn,
-            False,
-            game_mode=self.game_mode,
-            human_color=self.human_color,
-        )
-        opening = detect_opening_name(self.move_history, self.initial_fen)
-        total_moves = (len(self.move_history) + 1) // 2
-        t = self.theme
-        self._in_modal = True
-        try:
-            dialog = tk.Toplevel(self.root)
-            dialog.title("Game Summary")
-            dialog.resizable(False, False)
-            dialog.configure(bg=t["sidebar"])
-            dialog.transient(self.root)
-            dialog.grab_set()
-
-            tk.Label(
-                dialog,
-                text=f"🏆 {headline}",
-                font=("Segoe UI", 13, "bold"),
-                fg=t["accent_soft"],
-                bg=t["sidebar"],
-                padx=24
-            ).pack(pady=(16, 4))
-
-            info = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=16, pady=10)
-            info.pack(fill="x", padx=24, pady=(4, 12))
-            tk.Label(
-                info,
-                text=f"Opening: {opening}",
-                font=("Segoe UI", 10, "bold"),
-                fg=t["text"],
-                bg=t["card"],
-            ).pack(anchor="w")
-            tk.Label(
-                info,
-                text=f"Total Moves: {total_moves}  ({len(self.move_history)} plies)   ·   Mode: {GAME_MODE_LABELS.get(self.game_mode, self.game_mode)}",
-                font=("Segoe UI", 9),
-                fg=t["muted"],
-                bg=t["card"],
-            ).pack(anchor="w", pady=(3, 0))
-
-            btns = tk.Frame(dialog, bg=t["sidebar"], padx=24)
-            btns.pack(fill="x", pady=(0, 14))
-
-            def do_review():
-                dialog.destroy()
-                if self.move_history:
-                    self.review_game()
-
-            def do_rematch(swap=False):
-                dialog.destroy()
-                new_color = (
-                    (HUMAN_COLOR_BLACK if self.human_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE)
-                    if swap
-                    else self.human_color
-                )
-                target_mode = MODE_PVAI if self.game_mode not in (MODE_PVAI, MODE_PVP, MODE_AIVAI) else self.game_mode
-                self.new_game(mode=target_mode, human_color=new_color, time_control=self.time_control_name)
-
-            tk.Button(
-                btns, text="🔍 Review Game", font=("Segoe UI", 10, "bold"),
-                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
-                command=do_review, state="normal" if self.move_history else "disabled"
-            ).pack(fill="x", pady=3)
-            tk.Button(
-                btns, text="⟳ Rematch", font=("Segoe UI", 10, "bold"),
-                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
-                command=lambda: do_rematch(False)
-            ).pack(fill="x", pady=3)
-            if self.game_mode == MODE_PVAI:
-                tk.Button(
-                    btns, text="⇅ Swap Sides & Rematch", font=("Segoe UI", 10),
-                    bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, pady=6, cursor="hand2",
-                    command=lambda: do_rematch(True)
-                ).pack(fill="x", pady=3)
-            tk.Button(
-                btns, text="Close", font=("Segoe UI", 9),
-                bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=5, cursor="hand2",
-                command=dialog.destroy
-            ).pack(fill="x", pady=(6, 0))
-
-            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
-            dialog.update_idletasks()
-            x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
-            y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
-            dialog.geometry(f"+{max(0, x)}+{max(0, y)}")
-            dialog.lift()
-            self.root.wait_window(dialog)
-        finally:
-            self._in_modal = False
-
-    def review_game(self):
-        if self.engine_busy or self.review_busy or not self.move_history:
-            return
-        self.review_busy = True
-        self._update_controls()
-        moves_copy = list(self.move_history)
-        start_fen = self.initial_fen
-        threading.Thread(
-            target=self._run_game_review,
-            args=(moves_copy, start_fen),
-            daemon=True
-        ).start()
-
-    def _run_game_review(self, moves_list, start_fen):
-        proc = None
-        annotations = []
-        eval_history_pawns = []
-        white_losses = []
-        black_losses = []
-        try:
-            proc = self._spawn_engine_process()
-            if start_fen and start_fen != STANDARD_START_FEN:
-                set_fen(proc, start_fen)
-
-            positions_cache = []
-            # Collect pre-move position info + score sequentially
-            board, legal, status, turn = get_position(proc)
-            _, cur_eval_cp, _ = analyze_position_with_engine(proc, depth=3, time_limit_ms=130)
-            positions_cache.append((board, legal, status, turn, cur_eval_cp))
-            eval_history_pawns.append(max(-8.0, min(8.0, cur_eval_cp / 100.0)))
-
-            best_moves = []
-            for idx, mv in enumerate(moves_list):
-                board_b, legal_b, _, turn_b, pre_eval_cp = positions_cache[idx]
-                best_mv, _, _ = analyze_position_with_engine(proc, depth=3, time_limit_ms=130)
-                best_moves.append((board_b, legal_b, turn_b, pre_eval_cp, best_mv))
-
-                resp = send_move_to_engine(proc, mv)
-                if resp != "MOVE_OK":
-                    raise RuntimeError(f"Review move rejected: {mv} -> {resp}")
-                next_board, next_legal, next_status, next_turn = get_position(proc)
-                if next_status == "CHECKMATE":
-                    after_eval_cp = -10000 if next_turn == "WHITE" else 10000
-                elif next_status in GAME_OVER_STATUSES:
-                    after_eval_cp = 0
-                else:
-                    _, after_eval_cp, _ = analyze_position_with_engine(
-                        proc, depth=3, time_limit_ms=130
-                    )
-                positions_cache.append((next_board, next_legal, next_status, next_turn, after_eval_cp))
-                eval_history_pawns.append(max(-8.0, min(8.0, after_eval_cp / 100.0)))
-
-            for idx, mv in enumerate(moves_list):
-                board_b, legal_b, turn_b, pre_eval_cp, best_mv = best_moves[idx]
-                after_eval_cp = positions_cache[idx + 1][4]
-
-                pre_clamped = max(-1500, min(1500, pre_eval_cp))
-                after_clamped = max(-1500, min(1500, after_eval_cp))
-                is_white = (turn_b == "WHITE")
-                cp_loss = (
-                    max(0, pre_clamped - after_clamped)
-                    if is_white
-                    else max(0, after_clamped - pre_clamped)
-                )
-                is_best = (best_mv is not None and mv == best_mv)
-                symbol, label = classify_cp_loss(cp_loss, is_best_move=is_best)
-
-                best_san = (
-                    format_san_move(board_b, legal_b, best_mv)
-                    if best_mv else ""
-                )
-                if is_white:
-                    white_losses.append(cp_loss)
-                else:
-                    black_losses.append(cp_loss)
-
-                annotations.append({
-                    "symbol": symbol,
-                    "label": label,
-                    "cp_loss": cp_loss,
-                    "best_uci": best_mv,
-                    "best_san": best_san,
-                    "eval_pawns": after_eval_cp / 100.0,
-                })
-
-            summary = {
-                "white_acc": calculate_accuracy(white_losses),
-                "black_acc": calculate_accuracy(black_losses),
-                "inaccuracies": sum(1 for a in annotations if a["symbol"] == "?!"),
-                "mistakes": sum(1 for a in annotations if a["symbol"] == "?"),
-                "blunders": sum(1 for a in annotations if a["symbol"] == "??"),
-            }
-            if not self.closing:
-                self.root.after(
-                    0,
-                    lambda: self._finish_game_review(
-                        annotations, summary, eval_history_pawns
-                    )
-                )
-        except Exception as e:
-            if not self.closing:
-                self.root.after(
-                    0,
-                    lambda err=str(e): self._fail_game_review(err)
-                )
-        finally:
-            if proc is not None:
-                try:
-                    if proc.poll() is None:
-                        proc.terminate()
-                        proc.wait(timeout=2)
-                    if proc.stdin:
-                        proc.stdin.close()
-                    if proc.stdout:
-                        proc.stdout.close()
-                except Exception:
-                    pass
-
-    def _finish_game_review(self, annotations, summary, eval_history_pawns):
-        if self.closing:
-            return
-        self.review_busy = False
-        if len(annotations) == len(self.move_history):
-            self.review_annotations = annotations
-            self.review_summary = summary
-            if len(eval_history_pawns) == len(self.position_history):
-                self.eval_history = eval_history_pawns
-            self._apply_view_index(self.view_index)
-            self.update_move_history()
-            self._highlight_history_for_view(self.view_index)
-            self._update_opening_banner(self.view_index)
-            self._draw_eval_graph()
-        self._update_controls()
-        self.draw_board()
-
-    def _fail_game_review(self, err):
-        if self.closing:
-            return
-        self.review_busy = False
-        self._update_controls()
-        messagebox.showerror("Review Error", err)
 
     def _cancel_animation(self):
         if self._anim_after_id is not None:
@@ -5054,8 +4784,38 @@ class GambitUI:
             )
         )
 
+    def _apply_variation_view_idx(self, v_idx):
+        if not (0 <= v_idx < len(self.variation_snapshots)):
+            return
+        self.variation_view_idx = v_idx
+        snap = self.variation_snapshots[v_idx]
+        self.board = [row[:] for row in snap["board"]]
+        self.game_status = snap["status"]
+        self.white_turn = snap["white_turn"]
+        self.last_move = snap["last_move"]
+        self.legal_moves = list(snap.get("legal_moves", self.legal_moves))
+        self.captured_by_white = list(snap.get("captured_by_white", []))
+        self.captured_by_black = list(snap.get("captured_by_black", []))
+        self.selected_square = None
+        self.selected_moves = []
+        self.update_evaluation_panel(
+            self.board,
+            engine_eval=snap.get("engine_eval"),
+            ai_eval=snap.get("ai_eval"),
+        )
+        self._update_opening_banner(self.view_index)
+        self._update_controls()
+        self.draw_board()
+
     def step_back(self, animate=True):
-        if self.engine_busy or not self.position_history:
+        if self.engine_busy:
+            return
+        if self.variation_mode:
+            self._cancel_animation()
+            if self.variation_view_idx > 0:
+                self._apply_variation_view_idx(self.variation_view_idx - 1)
+            return
+        if not self.position_history:
             return
 
         self._stop_autoplay()
@@ -5087,7 +4847,14 @@ class GambitUI:
             self._apply_view_index(target_idx)
 
     def step_forward(self, animate=True):
-        if self.engine_busy or not self.position_history:
+        if self.engine_busy:
+            return
+        if self.variation_mode:
+            self._cancel_animation()
+            if self.variation_view_idx < len(self.variation_snapshots) - 1:
+                self._apply_variation_view_idx(self.variation_view_idx + 1)
+            return
+        if not self.position_history:
             return
 
         self._cancel_animation()
@@ -5122,6 +4889,12 @@ class GambitUI:
             return
         self._stop_autoplay()
         self._cancel_animation()
+        if self.variation_mode:
+            self._exit_variation_if_active()
+            self._apply_view_index(len(self.position_history) - 1)
+            if self.position_history and "legal_moves" in self.position_history[-1]:
+                self.legal_moves = list(self.position_history[-1]["legal_moves"])
+            return
         self._apply_view_index(len(self.position_history) - 1)
 
     def new_game(
@@ -5136,7 +4909,7 @@ class GambitUI:
         if self.engine_busy:
             return
 
-        selected_mode = MODE_PVAI if self.game_mode == MODE_PUZZLE else self.game_mode
+        selected_mode = MODE_PVAI if self.game_mode in (MODE_PUZZLE, MODE_LAN) else self.game_mode
         selected_color = self.human_color
         selected_clock = self.time_control_name
         selected_960 = bool(chess960)
@@ -5163,6 +4936,8 @@ class GambitUI:
 
         self._stop_clock()
         self._stop_autoplay()
+        self._exit_variation_if_active()
+        self._close_lan_session()
         self._game_generation += 1
         self.engine_busy = True
         self._update_controls()
@@ -5252,6 +5027,8 @@ class GambitUI:
 
         self._cancel_animation()
         self._stop_autoplay()
+        self._exit_variation_if_active()
+        self._close_lan_session()
         self._game_saved = False
         self.puzzle_feedback = ""
         self.hint_moves = []
@@ -5353,7 +5130,11 @@ class GambitUI:
             or active_view_index == len(self.position_history) - 1
         )
 
-        if not viewing_live:
+        if self.variation_mode:
+            side = "White" if self.white_turn else "Black"
+            turn_text = f"🌿 What-If Variation (Move {self.variation_anchor or 0}) — {side} to move"
+            status_color = "#34D399"
+        elif not viewing_live:
             turn_text = (
                 f"Reviewing Move {active_view_index} / "
                 f"{len(self.position_history) - 1} — Click Next or Live"
@@ -5367,6 +5148,8 @@ class GambitUI:
                 game_mode=self.game_mode,
                 human_color=self.human_color
             )
+            if self.blindfold_mode and self.game_status not in GAME_OVER_STATUSES:
+                turn_text += "  [Blindfold]"
 
         self.canvas.create_text(
             width / 2,
@@ -5582,60 +5365,14 @@ class GambitUI:
         )
 
     def draw_piece(self, piece, x, y, square_size):
-
-        solid_pieces = {
-            "K": "♚",
-            "Q": "♛",
-            "R": "♜",
-            "B": "♝",
-            "N": "♞",
-            "P": "♟",
-            "k": "♚",
-            "q": "♛",
-            "r": "♜",
-            "b": "♝",
-            "n": "♞",
-            "p": "♟",
-        }
-
-        symbol = solid_pieces.get(piece, "")
-        if not symbol:
-            return
-
-        font_size = max(
-            20,
-            int(square_size * 0.70)
-        )
-
-        is_white = piece.isupper()
-        fill_color = "#FFFFFF" if is_white else "#18181B"
-        outline_color = "#1E293B" if is_white else "#D1D5DB"
-        offset = max(1, int(square_size * 0.02))
-
-        if is_white:
-            for dx, dy in ((-offset, 0), (offset, 0), (0, -offset), (0, offset)):
-                self.canvas.create_text(
-                    x + dx,
-                    y + dy,
-                    text=symbol,
-                    font=("Segoe UI Symbol", font_size),
-                    fill=outline_color
-                )
-        else:
-            self.canvas.create_text(
-                x + 1,
-                y + 1,
-                text=symbol,
-                font=("Segoe UI Symbol", font_size),
-                fill=outline_color
-            )
-
-        self.canvas.create_text(
+        draw_board_piece(
+            self.canvas,
+            piece,
             x,
             y,
-            text=symbol,
-            font=("Segoe UI Symbol", font_size),
-            fill=fill_color
+            square_size,
+            piece_style=getattr(self, "piece_style", "Vector Staunton"),
+            blindfold=bool(getattr(self, "blindfold_mode", False)),
         )
 
     # ---------------- SHUTDOWN ----------------
@@ -5646,6 +5383,8 @@ class GambitUI:
         self._stop_clock()
         self._stop_autoplay()
         self._cancel_animation()
+        self._close_external_uci()
+        self._close_lan_session()
 
         try:
             if self.engine.poll() is None:

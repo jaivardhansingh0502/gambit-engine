@@ -517,4 +517,31 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
   - `ai.py`, `chess_utils.py`, `ui.py`, `build_app.py`
   - `tests/test_engine.py`, `tests/test_chess_utils.py`, `tests/test_ui_logic.py`
   - `README.md`, `DEVELOPMENT_LOG.md`
+- **Commit:** `b72564c`.
+
+---
+
+## Milestone 22: LAN Multiplayer, External UCI Engine, Full Chess960 Castling, Vector Pieces, What-If Variations, Training Suite & Modular Architecture (`v2.0.0`)
+
+### Implemented Features
+1. **Full FIDE Chess960 Castling & Enhanced Engine Eval (`Board.h`, `Board.cpp`, `Search.cpp`, `chess_utils.py`, `ai.py`):**
+   - Added general Chess960 home-column tracking and FIDE castling legality/execution (`resolveCastlingMove()`, `executeCastling()`, Shredder-FEN `A-H`/`a-h` and `KQkq` castling parsing) including cases where the king starts on its destination square (`c1`/`g1`), plus Chess960 SAN `"O-O"` / `"O-O-O"` formatting and local board simulation.
+   - Added enemy-pawn-safe piece mobility (`N`/`B`/`R`/`Q`), connected rooks bonus, and castled king zone pressure in `Search.cpp`.
+2. **External UCI Engine Integration (`ai.py`, `ui_dialogs.py`, `ui_analysis.py`, `ui.py`):**
+   - Added `ExternalUCIEngine` and `probe_uci_engine()` supporting external UCI executables (e.g., Stockfish) for PvAI turns, Gambit-vs-External spectator battles in AI vs AI, Multi-PV hints, and Post-Game Review.
+3. **LAN Peer-to-Peer 1v1 Multiplayer (`lan_net.py`, `themes.py`, `ui_dialogs.py`, `ui.py`):**
+   - Implemented pure-stdlib newline-delimited JSON TCP sessions (`LANSession`, `get_local_ip_addresses()`, `parse_lan_address()`) with non-blocking host/join dialogs, `HELLO` sync (including Chess960), live `MOVE` sync, `RESIGN`, and `DRAW_OFFER`/`DRAW_RESPONSE`.
+4. **Vector Piece Rendering, Blindfold Mode, What-If Variations & Training Suite (`ui_board.py`, `drills.py`, `ui_dialogs.py`, `ui.py`):**
+   - Added Canvas-rendered `Vector Staunton`, `Modern Minimal`, and `Classic Unicode` piece styles plus toggleable Blindfold Mode.
+   - Added non-destructive **What-If Variation Explorer** (`toggle_variation_mode()`, `play_variation_move()`) cleanly isolated from `move_history`.
+   - Added `drills.py` with verified `ENDGAME_DRILLS` and `OPENING_DRILLS` plus a 60-second **Coordinate Speed Drill**.
+5. **Modular UI Refactor & Release Tooling (`themes.py`, `ui_board.py`, `ui_analysis.py`, `ui_dialogs.py`, `build_app.py`, `chess_utils.py`):**
+   - Extracted constants/themes/helpers (`themes.py`), piece rendering (`ui_board.py`), analysis/review mixin (`ui_analysis.py`), and modal dialogs (`ui_dialogs.py`) out of `ui.py`, added `APP_VERSION = "2.0.0"` + GitHub Releases updater dialog, and updated PyInstaller hidden imports in `build_app.py`.
+
+### Verification
+- `g++ -std=c++17 -O2 -static -static-libgcc -static-libstdc++ main.cpp Board.cpp Move.cpp Pawn.cpp Knight.cpp Bishop.cpp Rook.cpp Queen.cpp King.cpp Evaluation.cpp Search.cpp -o gambit.exe` — Passed (`SET_FEN 1rk2r2/... w BF` `c1b1` & `ANALYZE_MOVE d8d5` `+35 cp` verified).
+- `python -m py_compile` across all modules and tests — Passed.
+- `1280x680` layout check (`fit_ok=True`, `sidebar_w=386`, `mode_w=352`, `autoplay_w=56`, `whatif_w=70`, `hdr_end=352`, `title_overlap=False`) — Passed.
+- `python -m unittest discover -s tests -v` — **57 / 57 tests passed (`OK` in 52.709s)**.
+
 

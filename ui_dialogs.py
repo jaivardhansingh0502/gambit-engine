@@ -1,0 +1,760 @@
+"""Modal dialogs for Gambit Chess: Library, Summary, LAN, External UCI, Drills & Coord Quiz."""
+
+import json
+import threading
+import tkinter as tk
+import urllib.request
+import webbrowser
+from tkinter import filedialog, messagebox
+
+from ai import probe_uci_engine
+from chess_utils import (
+    APP_VERSION,
+    GITHUB_RELEASES_URL,
+    STANDARD_START_FEN,
+    compute_player_stats,
+    detect_opening_name,
+    load_saved_games,
+)
+from drills import generate_coord_target
+from lan_net import DEFAULT_LAN_PORT, get_local_ip_addresses, parse_lan_address
+from themes import (
+    BOARD_THEMES,
+    GAME_MODE_LABELS,
+    GAME_OVER_STATUSES,
+    HUMAN_COLOR_BLACK,
+    HUMAN_COLOR_WHITE,
+    MODE_AIVAI,
+    MODE_PUZZLE,
+    MODE_PVAI,
+    MODE_PVP,
+    TIME_CONTROLS,
+    format_status_text,
+)
+
+
+def _center_modal(root, dialog):
+    dialog.update_idletasks()
+    x = root.winfo_rootx() + (root.winfo_width() - dialog.winfo_width()) // 2
+    y = root.winfo_rooty() + (root.winfo_height() - dialog.winfo_height()) // 2
+    dialog.geometry(f"+{max(0, x)}+{max(0, y)}")
+
+
+class UIDialogsMixin:
+    """Provides extracted modal workflows for GambitUI."""
+
+    def open_game_library(self):
+        if self.engine_busy or self.animating or self.review_busy:
+            return
+        games = load_saved_games(self.games_path) if self.games_path else []
+        stats = compute_player_stats(games)
+        t = self.theme
+        self._in_modal = True
+        self._stop_clock()
+        chosen_pgn = {"value": None}
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Saved Games & Player Stats")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog,
+                text="Game Library & Stats",
+                font=("Segoe UI", 13, "bold"),
+                fg=t["text"],
+                bg=t["sidebar"],
+                padx=20
+            ).pack(pady=(14, 6))
+
+            stats_card = tk.Frame(
+                dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8
+            )
+            stats_card.pack(fill="x", padx=20, pady=(0, 10))
+            tk.Label(
+                stats_card,
+                text=(
+                    f"Total Saved: {stats['total']}   |   "
+                    f"PvAI W-D-L: {stats['wins']}-{stats['draws']}-{stats['losses']}   |   "
+                    f"Win Rate: {stats['win_rate']:.1f}%"
+                ),
+                font=("Segoe UI", 9, "bold"),
+                fg=t["accent_soft"],
+                bg=t["card"]
+            ).pack(fill="x")
+
+            list_frame = tk.Frame(dialog, bg=t["list_bg"], highlightthickness=1, highlightbackground=t["border"])
+            list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+            scroll = tk.Scrollbar(list_frame)
+            scroll.pack(side="right", fill="y")
+            listbox = tk.Listbox(
+                list_frame,
+                width=64,
+                height=10,
+                font=("Consolas", 9),
+                bg=t["list_bg"],
+                fg=t["text"],
+                selectbackground=t["accent_blue"],
+                selectforeground="#FFFFFF",
+                bd=0,
+                highlightthickness=0,
+                yscrollcommand=scroll.set
+            )
+            listbox.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+            scroll.config(command=listbox.yview)
+
+            if not games:
+                listbox.insert(tk.END, "  No completed games saved yet. Finish a game to log it here.")
+            else:
+                for g in games:
+                    ts = g.get("timestamp", "")
+                    res = g.get("result", "*")
+                    out = g.get("outcome", "")
+                    op = g.get("opening", "Chess")
+                    mc = g.get("moves_count", 0)
+                    md = g.get("mode", "PvAI")
+                    listbox.insert(tk.END, f"{ts} | {md:<4} | {res:<7} ({out:<4}) | {mc:>2} plies | {op}")
+
+            btn_row = tk.Frame(dialog, bg=t["sidebar"], padx=20)
+            btn_row.pack(fill="x", pady=(0, 14))
+
+            def on_load_selected():
+                sel = listbox.curselection()
+                if not sel or not games:
+                    return
+                idx = sel[0]
+                if 0 <= idx < len(games) and games[idx].get("pgn"):
+                    chosen_pgn["value"] = games[idx]["pgn"]
+                    dialog.destroy()
+
+            tk.Button(
+                btn_row,
+                text="Load Selected Game",
+                font=("Segoe UI", 10, "bold"),
+                bg=t["accent_blue"],
+                fg="#FFFFFF",
+                relief="flat",
+                bd=0,
+                pady=6,
+                padx=14,
+                cursor="hand2",
+                state="normal" if games else "disabled",
+                command=on_load_selected
+            ).pack(side="left", expand=True, fill="x", padx=(0, 4))
+
+            tk.Button(
+                btn_row,
+                text="Close",
+                font=("Segoe UI", 10),
+                bg=t["btn_bg"],
+                fg=t["text"],
+                relief="flat",
+                bd=0,
+                pady=6,
+                padx=14,
+                cursor="hand2",
+                command=dialog.destroy
+            ).pack(side="left", padx=(4, 0))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False
+
+        if chosen_pgn["value"]:
+            self.load_pgn(chosen_pgn["value"])
+        else:
+            self._start_clock()
+
+    def show_post_game_summary(self, force=False):
+        if self.closing or (not force and not self.prompt_mode_on_start):
+            return
+        if self.game_status not in GAME_OVER_STATUSES:
+            return
+        headline, _ = format_status_text(
+            self.game_status,
+            self.white_turn,
+            False,
+            game_mode=self.game_mode,
+            human_color=self.human_color,
+        )
+        opening = detect_opening_name(self.move_history, self.initial_fen)
+        total_moves = (len(self.move_history) + 1) // 2
+        t = self.theme
+        self._in_modal = True
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Game Summary")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog,
+                text=f"🏆 {headline}",
+                font=("Segoe UI", 13, "bold"),
+                fg=t["accent_soft"],
+                bg=t["sidebar"],
+                padx=24
+            ).pack(pady=(16, 4))
+
+            info = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=16, pady=10)
+            info.pack(fill="x", padx=24, pady=(4, 12))
+            tk.Label(
+                info,
+                text=f"Opening: {opening}",
+                font=("Segoe UI", 10, "bold"),
+                fg=t["text"],
+                bg=t["card"],
+            ).pack(anchor="w")
+            tk.Label(
+                info,
+                text=f"Total Moves: {total_moves}  ({len(self.move_history)} plies)   ·   Mode: {GAME_MODE_LABELS.get(self.game_mode, self.game_mode)}",
+                font=("Segoe UI", 9),
+                fg=t["muted"],
+                bg=t["card"],
+            ).pack(anchor="w", pady=(3, 0))
+
+            btns = tk.Frame(dialog, bg=t["sidebar"], padx=24)
+            btns.pack(fill="x", pady=(0, 14))
+
+            def do_review():
+                dialog.destroy()
+                if self.move_history:
+                    self.review_game()
+
+            def do_rematch(swap=False):
+                dialog.destroy()
+                new_color = (
+                    (HUMAN_COLOR_BLACK if self.human_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE)
+                    if swap
+                    else self.human_color
+                )
+                target_mode = MODE_PVAI if self.game_mode not in (MODE_PVAI, MODE_PVP, MODE_AIVAI) else self.game_mode
+                self.new_game(mode=target_mode, human_color=new_color, time_control=self.time_control_name)
+
+            tk.Button(
+                btns, text="🔍 Review Game", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=do_review, state="normal" if self.move_history else "disabled"
+            ).pack(fill="x", pady=3)
+            tk.Button(
+                btns, text="⟳ Rematch", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=lambda: do_rematch(False)
+            ).pack(fill="x", pady=3)
+            if self.game_mode == MODE_PVAI:
+                tk.Button(
+                    btns, text="⇅ Swap Sides & Rematch", font=("Segoe UI", 10),
+                    bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, pady=6, cursor="hand2",
+                    command=lambda: do_rematch(True)
+                ).pack(fill="x", pady=3)
+            tk.Button(
+                btns, text="Close", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=5, cursor="hand2",
+                command=dialog.destroy
+            ).pack(fill="x", pady=(6, 0))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False
+
+    def open_uci_engine_dialog(self):
+        if self.engine_busy or self.review_busy:
+            return
+        t = self.theme
+        self._in_modal = True
+        self._stop_clock()
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("External UCI Engine (Stockfish / Leela / etc.)")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog,
+                text="🤖 External UCI Engine",
+                font=("Segoe UI", 13, "bold"),
+                fg=t["text"],
+                bg=t["sidebar"],
+                padx=20,
+            ).pack(pady=(14, 4))
+
+            tk.Label(
+                dialog,
+                text="Connect any UCI executable (e.g. stockfish.exe) for PvAI, Hints, or Game Review.",
+                font=("Segoe UI", 9),
+                fg=t["muted"],
+                bg=t["sidebar"],
+                padx=20,
+            ).pack(pady=(0, 8))
+
+            card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
+            card.pack(fill="x", padx=20, pady=(0, 10))
+
+            path_var = tk.StringVar(value=getattr(self, "external_uci_path", ""))
+            use_var = tk.BooleanVar(value=bool(getattr(self, "use_external_uci", False)))
+            status_lbl = tk.Label(
+                card,
+                text=(
+                    f"Configured: {getattr(self, 'external_uci_name', 'Built-in Gambit Engine')}"
+                    if getattr(self, "external_uci_path", "")
+                    else "Configured: Built-in Gambit C++ Engine"
+                ),
+                font=("Segoe UI", 9, "bold"),
+                fg=t["accent_soft"],
+                bg=t["card"],
+            )
+            status_lbl.pack(anchor="w", pady=(0, 6))
+
+            entry_row = tk.Frame(card, bg=t["card"])
+            entry_row.pack(fill="x", pady=(0, 6))
+            path_entry = tk.Entry(
+                entry_row, textvariable=path_var, width=42, font=("Consolas", 9),
+                bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
+            )
+            path_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+            def browse_bin():
+                selected = filedialog.askopenfilename(
+                    parent=dialog,
+                    title="Select UCI Chess Engine Binary",
+                    filetypes=[("Executables", "*.exe *"), ("All Files", "*.*")],
+                )
+                if selected:
+                    path_var.set(selected)
+
+            tk.Button(
+                entry_row, text="Browse...", font=("Segoe UI", 9, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=10, pady=4,
+                cursor="hand2", command=browse_bin
+            ).pack(side="right")
+
+            tk.Checkbutton(
+                card,
+                text="Use External UCI Engine for AI turns, Multi-PV Hints & Review",
+                variable=use_var,
+                font=("Segoe UI", 9),
+                fg=t["text"],
+                bg=t["card"],
+                activebackground=t["card"],
+                activeforeground=t["text"],
+                selectcolor=t["list_bg"],
+                highlightthickness=0,
+                bd=0,
+            ).pack(anchor="w", pady=(2, 0))
+
+            btn_row = tk.Frame(dialog, bg=t["sidebar"], padx=20)
+            btn_row.pack(fill="x", pady=(0, 14))
+
+            def test_and_save():
+                candidate = path_var.get().strip()
+                if not candidate:
+                    self._configure_external_uci("", "", False)
+                    dialog.destroy()
+                    return
+                res = probe_uci_engine(candidate, timeout=4.0)
+                if not res["ok"]:
+                    messagebox.showerror("UCI Probe Failed", res.get("error", "Invalid UCI binary."), parent=dialog)
+                    return
+                eng_name = res.get("name") or "External UCI"
+                self._configure_external_uci(candidate, eng_name, bool(use_var.get()))
+                status_lbl.config(text=f"Verified: {eng_name}")
+                messagebox.showinfo("UCI Engine Ready", f"Connected cleanly:\n{eng_name}", parent=dialog)
+                dialog.destroy()
+
+            def reset_builtin():
+                self._configure_external_uci("", "", False)
+                dialog.destroy()
+
+            tk.Button(
+                btn_row, text="Verify & Save", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=test_and_save
+            ).pack(side="left", expand=True, fill="x", padx=(0, 4))
+            tk.Button(
+                btn_row, text="Built-in Only", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, pady=6, padx=10, cursor="hand2",
+                command=reset_builtin
+            ).pack(side="left", padx=4)
+            tk.Button(
+                btn_row, text="Cancel", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=6, padx=10, cursor="hand2",
+                command=dialog.destroy
+            ).pack(side="left", padx=(4, 0))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False
+            self._start_clock()
+
+    def open_lan_dialog(self):
+        if self.engine_busy or self.review_busy:
+            return
+        t = self.theme
+        self._in_modal = True
+        self._stop_clock()
+        ips = get_local_ip_addresses()
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("LAN / Peer-to-Peer Multiplayer")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog, text="🌐 LAN Multiplayer", font=("Segoe UI", 13, "bold"),
+                fg=t["text"], bg=t["sidebar"], padx=20
+            ).pack(pady=(14, 4))
+
+            tk.Label(
+                dialog,
+                text="Play 1v1 on the same Wi-Fi/LAN without any external server.",
+                font=("Segoe UI", 9), fg=t["muted"], bg=t["sidebar"], padx=20
+            ).pack(pady=(0, 8))
+
+            # Host panel
+            host_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
+            host_card.pack(fill="x", padx=20, pady=(0, 10))
+            tk.Label(
+                host_card, text="Host a Game", font=("Segoe UI", 10, "bold"),
+                fg=t["accent_soft"], bg=t["card"]
+            ).pack(anchor="w")
+            tk.Label(
+                host_card, text=f"Your LAN IP: {', '.join(ips[:2])}", font=("Consolas", 9),
+                fg=t["muted"], bg=t["card"]
+            ).pack(anchor="w", pady=(2, 6))
+
+            h_row = tk.Frame(host_card, bg=t["card"])
+            h_row.pack(fill="x")
+            tk.Label(h_row, text="Port:", font=("Segoe UI", 9), fg=t["text"], bg=t["card"]).pack(side="left")
+            port_var = tk.StringVar(value=str(DEFAULT_LAN_PORT))
+            tk.Entry(h_row, textvariable=port_var, width=8, font=("Consolas", 9), bg=t["list_bg"], fg=t["text"], relief="flat", bd=4).pack(side="left", padx=(6, 12))
+            host_side_var = tk.StringVar(value="White")
+            tk.OptionMenu(h_row, host_side_var, "White", "Black", "Random").pack(side="left", padx=(0, 8))
+            host_960_var = tk.BooleanVar(value=False)
+            tk.Checkbutton(
+                h_row, text="Chess960", variable=host_960_var, font=("Segoe UI", 8, "bold"),
+                fg=t["text"], bg=t["card"], selectcolor=t["list_bg"], highlightthickness=0, bd=0
+            ).pack(side="left")
+
+            def do_host():
+                try:
+                    p = int(port_var.get().strip())
+                except ValueError:
+                    messagebox.showerror("Invalid Port", "Port must be a number (1..65535).", parent=dialog)
+                    return
+                dialog.destroy()
+                self.start_lan_host(
+                    port=p,
+                    host_side=host_side_var.get(),
+                    time_control=self.time_control_name,
+                    chess960=bool(host_960_var.get()),
+                )
+
+            tk.Button(
+                host_card, text="Start Hosting & Wait for Peer", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=do_host
+            ).pack(fill="x", pady=(8, 0))
+
+            # Join panel
+            join_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
+            join_card.pack(fill="x", padx=20, pady=(0, 10))
+            tk.Label(
+                join_card, text="Join a Hosted Game", font=("Segoe UI", 10, "bold"),
+                fg=t["accent_soft"], bg=t["card"]
+            ).pack(anchor="w")
+
+            addr_var = tk.StringVar(value=f"127.0.0.1:{DEFAULT_LAN_PORT}")
+            tk.Entry(
+                join_card, textvariable=addr_var, width=32, font=("Consolas", 10),
+                bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
+            ).pack(fill="x", pady=(6, 6))
+
+            def do_join():
+                try:
+                    h, p = parse_lan_address(addr_var.get())
+                except ValueError as exc:
+                    messagebox.showerror("Invalid Address", str(exc), parent=dialog)
+                    return
+                dialog.destroy()
+                self.join_lan_game(h, p)
+
+            tk.Button(
+                join_card, text="Connect & Play", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=do_join
+            ).pack(fill="x")
+
+            tk.Button(
+                dialog, text="Close", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=5, cursor="hand2",
+                command=dialog.destroy
+            ).pack(fill="x", padx=20, pady=(0, 14))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False
+            self._start_clock()
+
+    def open_drill_picker_dialog(self):
+        if self.engine_busy or self.review_busy:
+            return
+        t = self.theme
+        self._in_modal = True
+        self._stop_clock()
+        selected_cat = {"value": None}
+        launch_coord = {"go": False}
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Training Decks & Speed Drills")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog, text="🎓 Chess Training Suite", font=("Segoe UI", 13, "bold"),
+                fg=t["text"], bg=t["sidebar"], padx=24
+            ).pack(pady=(14, 4))
+            tk.Label(
+                dialog,
+                text=(
+                    f"Solved: {self.puzzle_solved}  ·  Current Streak: {self.puzzle_streak}  ·  "
+                    f"Best: {self.puzzle_best_streak}"
+                ),
+                font=("Segoe UI", 9, "bold"),
+                fg=t["accent_soft"], bg=t["sidebar"], padx=24
+            ).pack(pady=(0, 10))
+
+            btns = tk.Frame(dialog, bg=t["sidebar"], padx=24)
+            btns.pack(fill="x", pady=(0, 14))
+
+            def pick(cat):
+                selected_cat["value"] = cat
+                dialog.destroy()
+
+            def go_coord():
+                launch_coord["go"] = True
+                dialog.destroy()
+
+            for cat, desc, bgc in (
+                ("Tactics", "🧩 Tactics Puzzles (24 Curated Mates & Forks)", "#D97706"),
+                ("Endgames", "👑 Endgame Drills (Lucena / Ladder / Promotion)", t["accent_blue"]),
+                ("Openings", "📖 Opening Repertoire Trainer (White & Black)", t["accent_green"]),
+            ):
+                tk.Button(
+                    btns, text=desc, font=("Segoe UI", 10, "bold"),
+                    bg=bgc, fg="#FFFFFF", relief="flat", bd=0, pady=8, padx=14,
+                    cursor="hand2", command=lambda c=cat: pick(c)
+                ).pack(fill="x", pady=4)
+
+            tk.Button(
+                btns, text="🎯 Coordinate Speed Drill (60s Square Vision)",
+                font=("Segoe UI", 10, "bold"), bg=t["btn_bg"], fg=t["text"],
+                relief="flat", bd=0, pady=8, cursor="hand2", command=go_coord
+            ).pack(fill="x", pady=4)
+
+            tk.Button(
+                btns, text="Cancel", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["muted"], relief="flat", bd=0, pady=5,
+                cursor="hand2", command=dialog.destroy
+            ).pack(fill="x", pady=(6, 0))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False
+
+        if launch_coord["go"]:
+            self.open_coordinate_trainer()
+        elif selected_cat["value"]:
+            self.start_puzzle(index=0, category=selected_cat["value"])
+        else:
+            self._start_clock()
+
+    def open_coordinate_trainer(self):
+        t = self.theme
+        pal = BOARD_THEMES.get(self.board_theme_name, BOARD_THEMES["Classic Green"])
+        self._in_modal = True
+        self._stop_clock()
+        timer_id = {"id": None}
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Coordinate Speed Drill (60s)")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            state = {
+                "target": generate_coord_target(),
+                "hits": 0,
+                "attempts": 0,
+                "remaining": 60,
+                "active": True,
+            }
+
+            hdr = tk.Label(
+                dialog,
+                text=f"Find square: {state['target'].upper()}   |   Score: 0/0   |   60s",
+                font=("Segoe UI", 12, "bold"),
+                fg=t["accent_soft"],
+                bg=t["sidebar"],
+                pady=10,
+            )
+            hdr.pack(fill="x")
+
+            board_px = 360
+            sq_px = board_px / 8.0
+            cv = tk.Canvas(dialog, width=board_px, height=board_px, highlightthickness=2, highlightbackground=t["border"])
+            cv.pack(padx=18, pady=(0, 10))
+
+            for r in range(8):
+                for c in range(8):
+                    fill = pal["light"] if (r + c) % 2 == 0 else pal["dark"]
+                    cv.create_rectangle(c * sq_px, r * sq_px, (c + 1) * sq_px, (r + 1) * sq_px, fill=fill, outline="")
+
+            def refresh_hdr():
+                hdr.config(
+                    text=f"Find square: {state['target'].upper()}   |   Score: {state['hits']}/{state['attempts']}   |   {state['remaining']}s"
+                )
+
+            def on_sq_click(event):
+                if not state["active"]:
+                    return
+                c = max(0, min(7, int(event.x / sq_px)))
+                r = max(0, min(7, int(event.y / sq_px)))
+                clicked = f"{chr(ord('a') + c)}{8 - r}"
+                state["attempts"] += 1
+                ok = (clicked == state["target"])
+                if ok:
+                    state["hits"] += 1
+                    state["target"] = generate_coord_target(prev_square=state["target"])
+                cv.delete("flash")
+                cv.create_rectangle(
+                    c * sq_px + 2, r * sq_px + 2, (c + 1) * sq_px - 2, (r + 1) * sq_px - 2,
+                    outline="#22C55E" if ok else "#EF4444", width=4, tags="flash"
+                )
+                refresh_hdr()
+
+            cv.bind("<Button-1>", on_sq_click)
+
+            def tick():
+                if not dialog.winfo_exists():
+                    return
+                state["remaining"] -= 1
+                if state["remaining"] <= 0:
+                    state["active"] = False
+                    acc = (100.0 * state["hits"] / state["attempts"]) if state["attempts"] else 0.0
+                    hdr.config(
+                        text=f"Time Up!  {state['hits']}/{state['attempts']} correct ({acc:.0f}%)",
+                        fg=t["headline_white"],
+                    )
+                    return
+                refresh_hdr()
+                timer_id["id"] = dialog.after(1000, tick)
+
+            timer_id["id"] = dialog.after(1000, tick)
+
+            tk.Button(
+                dialog, text="Close", font=("Segoe UI", 9, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, pady=6, cursor="hand2",
+                command=dialog.destroy
+            ).pack(fill="x", padx=18, pady=(0, 12))
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            if timer_id["id"] is not None:
+                try:
+                    dialog.after_cancel(timer_id["id"])
+                except Exception:
+                    pass
+            self._in_modal = False
+            self._start_clock()
+
+    def show_about_and_updates(self):
+        t = self.theme
+        self._in_modal = True
+        try:
+            dialog = tk.Toplevel(self.root)
+            dialog.title("About Gambit Chess & Updates")
+            dialog.resizable(False, False)
+            dialog.configure(bg=t["sidebar"])
+            dialog.transient(self.root)
+            dialog.grab_set()
+
+            tk.Label(
+                dialog, text=f"♟ Gambit Chess v{APP_VERSION}", font=("Segoe UI", 14, "bold"),
+                fg=t["text"], bg=t["sidebar"], padx=24
+            ).pack(pady=(16, 4))
+
+            status_lbl = tk.Label(
+                dialog,
+                text="C++17 Negamax/PVS/NMP/LMR/TT/Multi-PV Engine + Desktop GUI\nChecking GitHub Releases...",
+                font=("Segoe UI", 9),
+                fg=t["muted"], bg=t["sidebar"], justify="center", padx=24
+            )
+            status_lbl.pack(pady=(0, 12))
+
+            def check_worker():
+                msg = f"Local Version: v{APP_VERSION} (GitHub Releases ready)"
+                try:
+                    req = urllib.request.Request(
+                        "https://api.github.com/repos/jaivardhansingh0502/gambit-engine/releases/latest",
+                        headers={"User-Agent": "GambitChess"},
+                    )
+                    with urllib.request.urlopen(req, timeout=3.5) as resp:
+                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                        tag = data.get("tag_name") or ""
+                        if tag:
+                            msg = f"Local: v{APP_VERSION}   |   Latest GitHub Release: {tag}"
+                except Exception:
+                    pass
+                if dialog.winfo_exists():
+                    dialog.after(0, lambda m=msg: status_lbl.config(text=m, fg=t["accent_soft"]))
+
+            threading.Thread(target=check_worker, daemon=True).start()
+
+            btns = tk.Frame(dialog, bg=t["sidebar"], padx=24)
+            btns.pack(fill="x", pady=(0, 14))
+            tk.Button(
+                btns, text="Open Releases Download Page", font=("Segoe UI", 10, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=lambda: webbrowser.open(GITHUB_RELEASES_URL)
+            ).pack(fill="x", pady=(0, 6))
+            tk.Button(
+                btns, text="Close", font=("Segoe UI", 9),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, pady=5, cursor="hand2",
+                command=dialog.destroy
+            ).pack(fill="x")
+
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+            _center_modal(self.root, dialog)
+            dialog.lift()
+            self.root.wait_window(dialog)
+        finally:
+            self._in_modal = False

@@ -1425,6 +1425,128 @@ class GambitUIFlowTests(unittest.TestCase):
         self.assertEqual(results["aivai_mode"], ui.MODE_AIVAI)
         self.assertGreaterEqual(results["aivai_moves"], 1)
 
+    def test_vector_pieces_blindfold_whatif_variations_and_drills(self):
+        root = tk.Tk()
+        root.geometry("1280x680")
+        prev_cwd = os.getcwd()
+        os.chdir(ROOT_DIR)
+        app = ui.GambitUI(
+            root,
+            game_mode=ui.MODE_PVP,
+            prompt_mode_on_start=False,
+        )
+        results = {}
+
+        def step_init():
+            if app.engine_busy:
+                root.after(40, step_init)
+                return
+            # 1. Test Vector Staunton / Modern Minimal / Classic Unicode + Blindfold rendering
+            root.update()
+            for style in ui.PIECE_STYLES:
+                app.set_piece_style(style)
+                results[f"items_{style}"] = len(app.canvas.find_all())
+            app.set_blindfold_mode(True, save=False)
+            results["items_blindfold"] = len(app.canvas.find_all())
+            app.set_blindfold_mode(False, save=False)
+            app.set_piece_style("Vector Staunton")
+
+            # 2. Play 1. e4 e5, toggle What-If variation at ply 1 without mutating move_history
+            app.make_move("e2e4", animate=False)
+            root.after(50, step_after_e4)
+
+        def step_after_e4():
+            if app.engine_busy:
+                root.after(40, step_after_e4)
+                return
+            app.make_move("e7e5", animate=False)
+            root.after(50, step_after_e5)
+
+        def step_after_e5():
+            if app.engine_busy:
+                root.after(40, step_after_e5)
+                return
+            results["main_moves_before"] = list(app.move_history)
+            app.step_back(animate=False)
+            app.toggle_variation_mode()
+            root.after(50, step_var_ready)
+
+        def step_var_ready():
+            if app.engine_busy:
+                root.after(40, step_var_ready)
+                return
+            results["var_active"] = app.variation_mode
+            app.make_move("c7c5", animate=False)
+            root.after(50, step_after_var_move)
+
+        def step_after_var_move():
+            if app.engine_busy:
+                root.after(40, step_after_var_move)
+                return
+            results["var_moves"] = list(app.variation_moves)
+            results["var_san"] = list(app.variation_san)
+            results["main_moves_during_var"] = list(app.move_history)
+            app.step_back(animate=False)
+            results["var_back_idx"] = app.variation_view_idx
+            app.step_forward(animate=False)
+            results["var_fwd_idx"] = app.variation_view_idx
+            app.jump_to_live()
+            results["var_exited"] = not app.variation_mode
+            results["main_moves_after"] = list(app.move_history)
+
+            # 3. Switch to Endgame Drill category and solve Drill #1
+            app.start_puzzle(index=0, category="Endgames")
+            root.after(50, step_endgame_loaded)
+
+        def step_endgame_loaded():
+            if app.engine_busy:
+                root.after(40, step_endgame_loaded)
+                return
+            results["drill_cat"] = app.training_category
+            results["drill_mode"] = app.game_mode
+            app.make_move("g1g7", animate=False)
+            root.after(60, step_after_drill_solve)
+
+        def step_after_drill_solve():
+            if app.engine_busy:
+                root.after(40, step_after_drill_solve)
+                return
+            results["drill_solved"] = app.drill_solved
+            results["drill_feedback"] = app.puzzle_feedback
+            results["done"] = True
+            app.close()
+
+        try:
+            root.after(100, step_init)
+            root.mainloop()
+        finally:
+            os.chdir(prev_cwd)
+            if app.engine.poll() is None:
+                app.engine.terminate()
+                app.engine.wait(timeout=2)
+            if app.engine.stdin:
+                app.engine.stdin.close()
+            if app.engine.stdout:
+                app.engine.stdout.close()
+
+        self.assertTrue(results.get("done"))
+        self.assertGreater(results["items_Vector Staunton"], results["items_blindfold"])
+        self.assertGreater(results["items_Modern Minimal"], results["items_blindfold"])
+        self.assertGreater(results["items_Classic Unicode"], results["items_blindfold"])
+        self.assertTrue(results["var_active"])
+        self.assertEqual(results["var_moves"], ["c7c5"])
+        self.assertEqual(results["var_san"], ["c5"])
+        self.assertEqual(results["main_moves_before"], ["e2e4", "e7e5"])
+        self.assertEqual(results["main_moves_during_var"], ["e2e4", "e7e5"])
+        self.assertEqual(results["var_back_idx"], 0)
+        self.assertEqual(results["var_fwd_idx"], 1)
+        self.assertTrue(results["var_exited"])
+        self.assertEqual(results["main_moves_after"], ["e2e4", "e7e5"])
+        self.assertEqual(results["drill_cat"], "Endgames")
+        self.assertEqual(results["drill_mode"], ui.MODE_PUZZLE)
+        self.assertEqual(results["drill_solved"], 1)
+        self.assertIn("Solved", results["drill_feedback"])
+
 
 if __name__ == "__main__":
     unittest.main()

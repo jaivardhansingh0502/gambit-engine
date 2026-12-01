@@ -36,6 +36,10 @@ from chess_utils import (
 )
 
 
+from drills import generate_coord_target, get_training_deck
+from lan_net import LANSession, get_local_ip_addresses, parse_lan_address
+
+
 def empty_board():
     return [["." for _ in range(8)] for _ in range(8)]
 
@@ -287,6 +291,75 @@ class ChessUtilsTests(unittest.TestCase):
                     hdr = f.read(12)
                 self.assertEqual(hdr[:4], b"RIFF")
                 self.assertEqual(hdr[8:12], b"WAVE")
+
+    def test_chess960_san_drills_settings_and_lan_loopback(self):
+        # 1. Chess960 fen keeps KQkq castling & SAN formats king-onto-rook castling properly
+        fen0 = generate_chess960_fen(seed=7)
+        self.assertEqual(fen0.split()[2], "KQkq")
+
+        b = empty_board()
+        b[7][2] = "K"
+        b[7][1] = "R"
+        b[7][5] = "R"
+        self.assertIsNone(get_captured_piece(b, "c1b1"))
+        self.assertIsNone(get_captured_piece(b, "c1f1"))
+        self.assertEqual(format_san_move(b, ["c1b1", "c1f1"], "c1b1"), "O-O-O")
+        self.assertEqual(format_san_move(b, ["c1b1", "c1f1"], "c1f1"), "O-O")
+
+        # 2. Drills & coord quiz helper
+        self.assertGreaterEqual(len(get_training_deck("Endgames")), 5)
+        self.assertGreaterEqual(len(get_training_deck("Openings")), 5)
+        sq1 = generate_coord_target(prev_square="e4")
+        self.assertEqual(len(sq1), 2)
+        self.assertNotEqual(sq1, "e4")
+
+        # 3. Persistent new user preferences roundtrip
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sfile = os.path.join(tmpdir, "settings.json")
+            save_user_settings(
+                {
+                    "piece_style": "Modern Minimal",
+                    "blindfold_mode": True,
+                    "drill_solved": 4,
+                    "external_uci_path": "C:/engines/sf.exe",
+                    "external_uci_name": "Stockfish",
+                    "use_external_uci": True,
+                },
+                path=sfile,
+            )
+            loaded = load_user_settings(sfile)
+            self.assertEqual(loaded["piece_style"], "Modern Minimal")
+            self.assertTrue(loaded["blindfold_mode"])
+            self.assertEqual(loaded["drill_solved"], 4)
+            self.assertEqual(loaded["external_uci_name"], "Stockfish")
+            self.assertTrue(loaded["use_external_uci"])
+
+        # 4. LAN address parsing & real loopback TCP JSON exchange
+        self.assertEqual(parse_lan_address("192.168.1.10:5000"), ("192.168.1.10", 5000))
+        self.assertTrue(get_local_ip_addresses())
+
+        import threading
+        host_msgs = []
+        guest_msgs = []
+        done_evt = threading.Event()
+
+        def on_host_msg(m):
+            host_msgs.append(m)
+            if m.get("type") == "MOVE":
+                done_evt.set()
+
+        srv = LANSession(on_message=on_host_msg)
+        cli = LANSession(on_message=lambda m: guest_msgs.append(m))
+        try:
+            port = srv.start_host(port=0, bind_ip="127.0.0.1")
+            cli.connect("127.0.0.1", port=port, timeout=3.0)
+            srv.send("HELLO", host_color="WHITE")
+            cli.send("MOVE", uci="e2e4")
+            self.assertTrue(done_evt.wait(timeout=3.0))
+            self.assertEqual(host_msgs[0]["uci"], "e2e4")
+        finally:
+            cli.close()
+            srv.close()
 
 
 if __name__ == "__main__":

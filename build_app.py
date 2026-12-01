@@ -103,7 +103,18 @@ def package_app(target_os, skip_compile=False, universal_mac=True):
     else:
         pyi_cmd.append("--onedir")
 
-    for module_name in ("ai", "chess_utils", "evaluation", "puzzles"):
+    for module_name in (
+        "ai",
+        "chess_utils",
+        "drills",
+        "evaluation",
+        "lan_net",
+        "puzzles",
+        "themes",
+        "ui_analysis",
+        "ui_board",
+        "ui_dialogs",
+    ):
         pyi_cmd.extend(["--hidden-import", module_name])
 
     pyi_cmd.append(os.path.join(ROOT_DIR, "ui.py"))

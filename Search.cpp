@@ -321,6 +321,201 @@ string tryOpeningBookMove(Board& board, vector<Move>& legalMoves)
 
 // ---------------- TAPERED & POSITIONAL EVALUATION ----------------
 
+void evaluateMobilityAndKingPressure(
+    char b[8][8],
+    int wkR, int wkC,
+    int bkR, int bkC,
+    int& mgScore,
+    int& egScore
+)
+{
+    static const int KNIGHT_OFF[8][2] = {{-2,-1},{-2,1},{-1,-2},{-1,2},{1,-2},{1,2},{2,-1},{2,1}};
+    static const int BISHOP_DIR[4][2] = {{-1,-1},{-1,1},{1,-1},{1,1}};
+    static const int ROOK_DIR[4][2]   = {{-1,0},{1,0},{0,-1},{0,1}};
+
+    int wKingAttackers = 0, bKingAttackers = 0;
+    int wRookPos[8][2], bRookPos[8][2];
+    int wRookCnt = 0, bRookCnt = 0;
+
+    auto nearKing = [](int r, int c, int kr, int kc) -> bool {
+        return kr >= 0 && abs(r - kr) <= 1 && abs(c - kc) <= 1;
+    };
+
+    auto isAttackedByEnemyPawn = [&](int nr, int nc, bool whiteMover) -> bool {
+        if(whiteMover)
+            return nr > 0 && ((nc > 0 && b[nr - 1][nc - 1] == 'p') || (nc < 7 && b[nr - 1][nc + 1] == 'p'));
+        return nr < 7 && ((nc > 0 && b[nr + 1][nc - 1] == 'P') || (nc < 7 && b[nr + 1][nc + 1] == 'P'));
+    };
+
+    for(int r = 0; r < 8; r++)
+    {
+        for(int c = 0; c < 8; c++)
+        {
+            char p = b[r][c];
+            if(p == ' ') continue;
+            bool isWhite = isupper(static_cast<unsigned char>(p)) != 0;
+            char lp = static_cast<char>(tolower(static_cast<unsigned char>(p)));
+            if(lp != 'n' && lp != 'b' && lp != 'r' && lp != 'q') continue;
+
+            int mob = 0;
+            bool hitsEnemyKing = false;
+            int oppKr = isWhite ? bkR : wkR;
+            int oppKc = isWhite ? bkC : wkC;
+
+            if(lp == 'n')
+            {
+                for(const auto& d : KNIGHT_OFF)
+                {
+                    int nr = r + d[0], nc = c + d[1];
+                    if(nr < 0 || nr >= 8 || nc < 0 || nc >= 8) continue;
+                    char dest = b[nr][nc];
+                    if(dest == ' ' || (isupper(static_cast<unsigned char>(dest)) != 0) != isWhite)
+                    {
+                        if(!isAttackedByEnemyPawn(nr, nc, isWhite)) mob++;
+                        if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                    }
+                }
+                int bonusMg = (mob - 4) * 2;
+                int bonusEg = (mob - 4) * 2;
+                if(isWhite) { mgScore += bonusMg; egScore += bonusEg; }
+                else { mgScore -= bonusMg; egScore -= bonusEg; }
+            }
+            else if(lp == 'b')
+            {
+                for(const auto& d : BISHOP_DIR)
+                {
+                    for(int step = 1; step < 8; step++)
+                    {
+                        int nr = r + d[0] * step, nc = c + d[1] * step;
+                        if(nr < 0 || nr >= 8 || nc < 0 || nc >= 8) break;
+                        char dest = b[nr][nc];
+                        if(dest == ' ')
+                        {
+                            if(!isAttackedByEnemyPawn(nr, nc, isWhite)) mob++;
+                            if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                        }
+                        else
+                        {
+                            if((isupper(static_cast<unsigned char>(dest)) != 0) != isWhite)
+                            {
+                                mob++;
+                                if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                int bonusMg = (mob - 5) * 2;
+                int bonusEg = (mob - 5) * 2;
+                if(isWhite) { mgScore += bonusMg; egScore += bonusEg; }
+                else { mgScore -= bonusMg; egScore -= bonusEg; }
+            }
+            else if(lp == 'r')
+            {
+                if(isWhite && wRookCnt < 8) { wRookPos[wRookCnt][0] = r; wRookPos[wRookCnt][1] = c; wRookCnt++; }
+                if(!isWhite && bRookCnt < 8) { bRookPos[bRookCnt][0] = r; bRookPos[bRookCnt][1] = c; bRookCnt++; }
+                for(const auto& d : ROOK_DIR)
+                {
+                    for(int step = 1; step < 8; step++)
+                    {
+                        int nr = r + d[0] * step, nc = c + d[1] * step;
+                        if(nr < 0 || nr >= 8 || nc < 0 || nc >= 8) break;
+                        char dest = b[nr][nc];
+                        if(dest == ' ')
+                        {
+                            if(!isAttackedByEnemyPawn(nr, nc, isWhite)) mob++;
+                            if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                        }
+                        else
+                        {
+                            if((isupper(static_cast<unsigned char>(dest)) != 0) != isWhite)
+                            {
+                                mob++;
+                                if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                int bonusMg = (mob - 6);
+                int bonusEg = (mob - 6) * 2;
+                if(isWhite) { mgScore += bonusMg; egScore += bonusEg; }
+                else { mgScore -= bonusMg; egScore -= bonusEg; }
+            }
+            else if(lp == 'q')
+            {
+                for(int k = 0; k < 8; k++)
+                {
+                    int dr = (k < 4) ? BISHOP_DIR[k][0] : ROOK_DIR[k - 4][0];
+                    int dc = (k < 4) ? BISHOP_DIR[k][1] : ROOK_DIR[k - 4][1];
+                    for(int step = 1; step < 8; step++)
+                    {
+                        int nr = r + dr * step, nc = c + dc * step;
+                        if(nr < 0 || nr >= 8 || nc < 0 || nc >= 8) break;
+                        char dest = b[nr][nc];
+                        if(dest == ' ')
+                        {
+                            if(!isAttackedByEnemyPawn(nr, nc, isWhite)) mob++;
+                            if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                        }
+                        else
+                        {
+                            if((isupper(static_cast<unsigned char>(dest)) != 0) != isWhite)
+                            {
+                                mob++;
+                                if(nearKing(nr, nc, oppKr, oppKc)) hitsEnemyKing = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                int bonusEg = (mob - 14);
+                if(isWhite) { egScore += bonusEg; }
+                else { egScore -= bonusEg; }
+            }
+
+            if(hitsEnemyKing)
+            {
+                int w = (lp == 'q') ? 2 : 1;
+                if(isWhite) wKingAttackers += w;
+                else bKingAttackers += w;
+            }
+        }
+    }
+
+    auto rooksConnected = [&](int pos[][2], int count) -> bool {
+        if(count < 2) return false;
+        for(int i = 0; i < count; i++)
+        {
+            for(int j = i + 1; j < count; j++)
+            {
+                int r1 = pos[i][0], c1 = pos[i][1];
+                int r2 = pos[j][0], c2 = pos[j][1];
+                if(r1 == r2)
+                {
+                    bool clear = true;
+                    for(int c = min(c1, c2) + 1; c < max(c1, c2); c++)
+                        if(b[r1][c] != ' ') { clear = false; break; }
+                    if(clear) return true;
+                }
+                else if(c1 == c2)
+                {
+                    bool clear = true;
+                    for(int r = min(r1, r2) + 1; r < max(r1, r2); r++)
+                        if(b[r][c1] != ' ') { clear = false; break; }
+                    if(clear) return true;
+                }
+            }
+        }
+        return false;
+    };
+    if(rooksConnected(wRookPos, wRookCnt)) { mgScore += 10; egScore += 14; }
+    if(rooksConnected(bRookPos, bRookCnt)) { mgScore -= 10; egScore -= 14; }
+
+    if(wKingAttackers >= 2 && bkC != 4) mgScore += wKingAttackers * wKingAttackers * 4;
+    if(bKingAttackers >= 2 && wkC != 4) mgScore -= bKingAttackers * bKingAttackers * 4;
+}
+
 int evaluateCentipawns(Board& chessboard)
 {
     char (*b)[8] = chessboard.getBoard();
@@ -610,6 +805,8 @@ int evaluateCentipawns(Board& chessboard)
             egScore -= 12 * (dr + dc) + 5 * (14 - kingDist);
         }
     }
+
+    evaluateMobilityAndKingPressure(b, wkR, wkC, bkR, bkC, mgScore, egScore);
 
     int clampedPhase = min(24, max(0, phase));
     int eval = (mgScore * clampedPhase + egScore * (24 - clampedPhase)) / 24;

@@ -16,7 +16,38 @@ def make_move(board, move):
     end_row = 8 - int(end[1])
     end_col = ord(end[0]) - ord('a')
 
-    new_board[end_row][end_col] = new_board[start_row][start_col]
+    moving = new_board[start_row][start_col]
+    dest = new_board[end_row][end_col]
+
+    # Chess960 castling (king-onto-own-rook)
+    if (moving == 'K' and dest == 'R') or (moving == 'k' and dest == 'r'):
+        rook_char = 'R' if moving == 'K' else 'r'
+        is_kingside = end_col > start_col
+        king_to_col = 6 if is_kingside else 2
+        rook_to_col = 5 if is_kingside else 3
+        new_board[start_row][start_col] = ' '
+        new_board[end_row][end_col] = ' '
+        new_board[start_row][king_to_col] = moving
+        new_board[start_row][rook_to_col] = rook_char
+        return new_board
+
+    # Standard castling
+    if moving in ('K', 'k') and abs(end_col - start_col) == 2 and start_row == end_row:
+        rook_char = 'R' if moving == 'K' else 'r'
+        if end_col == 6:
+            new_board[start_row][4] = ' '
+            new_board[start_row][7] = ' '
+            new_board[start_row][6] = moving
+            new_board[start_row][5] = rook_char
+            return new_board
+        if end_col == 2:
+            new_board[start_row][4] = ' '
+            new_board[start_row][0] = ' '
+            new_board[start_row][2] = moving
+            new_board[start_row][3] = rook_char
+            return new_board
+
+    new_board[end_row][end_col] = moving
     new_board[start_row][start_col] = ' '
 
     # Basic promotion support for local board simulation
@@ -977,3 +1008,202 @@ class AI:
                 print(f"Node reduction: {reduction:.2f}%")
 
             return results
+
+
+class ExternalUCIEngine:
+    """Manages an external UCI chess engine subprocess (e.g., Stockfish, Leela, Gambit UCI)."""
+
+    def __init__(self, exe_path):
+        self.exe_path = exe_path
+        self.process = None
+        self.engine_name = exe_path.replace("\\", "/").split("/")[-1]
+        self.options = set()
+
+    def start(self, timeout=5.0):
+        if self.process is not None and self.process.poll() is None:
+            return self.engine_name
+
+        import os
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        self.process = subprocess.Popen(
+            [self.exe_path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            **kwargs,
+        )
+        self._send("uci")
+        deadline = time.monotonic() + timeout
+        got_uciok = False
+        while time.monotonic() < deadline:
+            line = self.process.stdout.readline()
+            if not line:
+                break
+            line = line.strip()
+            if line.startswith("id name "):
+                self.engine_name = line[len("id name "):].strip() or self.engine_name
+            elif line.startswith("option name "):
+                opt = line[len("option name "):].split(" type ", 1)[0].strip()
+                if opt:
+                    self.options.add(opt.lower())
+            elif line == "uciok":
+                got_uciok = True
+                break
+
+        if not got_uciok:
+            self.close()
+            raise RuntimeError(f"Engine at '{self.exe_path}' did not respond with uciok.")
+
+        self.is_ready(timeout=timeout)
+        return self.engine_name
+
+    def _send(self, cmd):
+        if not self.process or self.process.poll() is not None:
+            raise RuntimeError("External UCI engine process is not running.")
+        self.process.stdin.write(cmd + "\n")
+        self.process.stdin.flush()
+
+    def is_ready(self, timeout=5.0):
+        self._send("isready")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            line = self.process.stdout.readline()
+            if not line:
+                break
+            if line.strip() == "readyok":
+                return True
+        raise RuntimeError("External UCI engine timed out waiting for readyok.")
+
+    def set_option(self, name, value):
+        val = "true" if value is True else ("false" if value is False else str(value))
+        self._send(f"setoption name {name} value {val}")
+
+    def new_game(self, chess960=False):
+        if self.process is None or self.process.poll() is not None:
+            self.start()
+        if "uci_chess960" in self.options or chess960:
+            self.set_option("UCI_Chess960", bool(chess960))
+        self._send("ucinewgame")
+        self.is_ready()
+
+    def search(
+        self,
+        fen=None,
+        moves=None,
+        depth=None,
+        movetime_ms=1200,
+        multi_pv=1,
+        white_to_move=True,
+    ):
+        if self.process is None or self.process.poll() is not None:
+            self.start()
+
+        use_mpv = int(multi_pv) > 1 and ("multipv" in self.options or not self.options)
+        if use_mpv:
+            self.set_option("MultiPV", int(multi_pv))
+
+        pos_cmd = "position startpos" if not fen else f"position fen {fen.strip()}"
+        if moves:
+            pos_cmd += " moves " + " ".join(moves)
+        self._send(pos_cmd)
+
+        if depth is not None and int(depth) > 0:
+            self._send(f"go depth {int(depth)}")
+        else:
+            self._send(f"go movetime {max(50, int(movetime_ms))}")
+
+        pv_scores = {}
+        best_move = None
+        last_cp_white = 0
+
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                break
+            line = line.strip()
+            if line.startswith("info "):
+                tokens = line.split()
+                mpv_idx = 1
+                score_cp = None
+                pv_move = None
+                i = 1
+                while i < len(tokens):
+                    tok = tokens[i]
+                    if tok == "multipv" and i + 1 < len(tokens):
+                        try:
+                            mpv_idx = int(tokens[i + 1])
+                        except ValueError:
+                            pass
+                        i += 2
+                    elif tok == "score" and i + 2 < len(tokens):
+                        kind, raw_val = tokens[i + 1], tokens[i + 2]
+                        try:
+                            val = int(raw_val)
+                            if kind == "cp":
+                                score_cp = val
+                            elif kind == "mate":
+                                score_cp = (99999 - abs(val)) if val > 0 else -(99999 - abs(val))
+                        except ValueError:
+                            pass
+                        i += 3
+                    elif tok == "pv" and i + 1 < len(tokens):
+                        pv_move = tokens[i + 1]
+                        break
+                    else:
+                        i += 1
+
+                if score_cp is not None:
+                    white_cp = score_cp if white_to_move else -score_cp
+                    last_cp_white = white_cp
+                    if pv_move:
+                        pv_scores[mpv_idx] = (pv_move, white_cp)
+            elif line.startswith("bestmove "):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1] not in ("(none)", "0000", "NONE"):
+                    best_move = parts[1]
+                break
+
+        if use_mpv:
+            self.set_option("MultiPV", 1)
+
+        ranked = [pv_scores[k] for k in sorted(pv_scores) if pv_scores[k][0]]
+        if best_move and not ranked:
+            ranked = [(best_move, last_cp_white)]
+        return best_move, last_cp_white, ranked
+
+    def close(self):
+        if self.process is None:
+            return
+        try:
+            if self.process.poll() is None:
+                try:
+                    self.process.stdin.write("quit\n")
+                    self.process.stdin.flush()
+                    self.process.wait(timeout=1.5)
+                except Exception:
+                    self.process.terminate()
+                    self.process.wait(timeout=1.5)
+            if self.process.stdin:
+                self.process.stdin.close()
+            if self.process.stdout:
+                self.process.stdout.close()
+        except Exception:
+            pass
+        self.process = None
+
+
+def probe_uci_engine(exe_path, timeout=4.0):
+    """Validate an executable responds cleanly to UCI handshake and return metadata."""
+    client = ExternalUCIEngine(exe_path)
+    try:
+        name = client.start(timeout=timeout)
+        return {"ok": True, "name": name, "options": sorted(client.options)}
+    except Exception as exc:
+        return {"ok": False, "name": "", "error": str(exc)}
+    finally:
+        client.close()

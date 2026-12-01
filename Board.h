@@ -34,6 +34,14 @@ struct BoardState
     bool lastMoveWasDoublePawn;
     int halfmoveClock;
     int fullmoveNumber;
+
+    bool chess960;
+    int whiteKingHomeCol;
+    int blackKingHomeCol;
+    int whiteKingsideRookCol;
+    int whiteQueensideRookCol;
+    int blackKingsideRookCol;
+    int blackQueensideRookCol;
 } ;
 class Board {
 private:
@@ -63,6 +71,26 @@ private:
     bool lastMoveWasDoublePawn;
     int halfmoveClock;
     int fullmoveNumber;
+
+    bool chess960;
+    int whiteKingHomeCol;
+    int blackKingHomeCol;
+    int whiteKingsideRookCol;
+    int whiteQueensideRookCol;
+    int blackKingsideRookCol;
+    int blackQueensideRookCol;
+
+    bool resolveCastlingMove(
+        Move move,
+        bool isWhiteTurn,
+        bool& isKingside,
+        int& homeRow,
+        int& kingFromCol,
+        int& rookFromCol,
+        int& kingToCol,
+        int& rookToCol
+    ) const;
+    bool executeCastling(Move move, bool updateFlags);
 
 public:
 
@@ -103,6 +131,7 @@ public:
     void printLegalMovesForAI();
 
     bool getWhiteTurn();
+    bool isChess960() const { return chess960; }
     bool isInsufficientMaterial();
     bool isFiftyMoveDraw();
     int getHalfmoveClock();

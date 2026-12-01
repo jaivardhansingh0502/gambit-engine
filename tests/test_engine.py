@@ -8,6 +8,7 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from ai import (
+    ExternalUCIEngine,
     analyze_position_with_engine,
     get_cpp_best_move,
     get_engine_evaluation,
@@ -15,9 +16,12 @@ from ai import (
     get_multi_pv_with_engine,
     get_perft,
     get_position,
+    probe_uci_engine,
     send_move_to_engine,
     set_fen,
 )
+from chess_utils import get_engine_path
+from drills import ENDGAME_DRILLS, OPENING_DRILLS
 from evaluation import analyze_material
 from puzzles import PUZZLES
 
@@ -349,6 +353,48 @@ class GambitEngineTests(unittest.TestCase):
                 _, legal, _, _ = get_position(self.engine)
                 self.assertIn(mv, legal, f"Illegal move {mv} at step {idx} of puzzle {pz['id']}")
                 self.assertEqual(send_move_to_engine(self.engine, mv), "MOVE_OK")
+
+    def test_chess960_castling_drills_and_external_uci_client(self):
+        # 1. Full Chess960 castling (King on c1, Rooks on b1 and f1 -> c1b1 puts K on c1, R on d1)
+        fen_c960 = "1rk2r2/8/8/8/8/8/8/1RK2R2 w BF - 0 1"
+        self.assertTrue(set_fen(self.engine, fen_c960))
+        _, legal, _, _ = get_position(self.engine)
+        # f1 is attacked by f8 rook, so c1f1 is illegal while c1b1 (O-O-O onto c1) is legal!
+        self.assertIn("c1b1", legal)
+        self.assertNotIn("c1f1", legal)
+        self.assertEqual(send_move_to_engine(self.engine, "c1b1"), "MOVE_OK")
+        self.assertEqual(get_fen(self.engine), "1rk2r2/8/8/8/8/8/8/2KR1R2 b - - 1 1")
+
+        # 2. All Endgame Drills & Opening Drills load cleanly and every solution move is legal
+        for drill in ENDGAME_DRILLS + OPENING_DRILLS:
+            self.assertTrue(set_fen(self.engine, drill["fen"]), f"Bad drill FEN {drill['id']}")
+            for idx, mv in enumerate(drill["moves"]):
+                _, legal_mvs, _, _ = get_position(self.engine)
+                self.assertIn(mv, legal_mvs, f"Illegal drill move {mv} at step {idx} of {drill['title']}")
+                self.assertEqual(send_move_to_engine(self.engine, mv), "MOVE_OK")
+
+        # 3. ExternalUCIEngine client & probe_uci_engine against live gambit engine binary
+        exe_path = get_engine_path()
+        probe = probe_uci_engine(exe_path, timeout=4.0)
+        self.assertTrue(probe["ok"], probe.get("error"))
+        self.assertIn("Gambit", probe["name"])
+
+        client = ExternalUCIEngine(exe_path)
+        try:
+            client.start(timeout=4.0)
+            client.new_game()
+            mv, cp, ranked = client.search(
+                fen="6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+                depth=3,
+                movetime_ms=400,
+                multi_pv=2,
+                white_to_move=True,
+            )
+            self.assertEqual(mv, "d1d8")
+            self.assertGreater(cp, 50000)
+            self.assertTrue(ranked)
+        finally:
+            client.close()
 
 
 if __name__ == "__main__":
