@@ -51,6 +51,8 @@
     showEvalBar: true,
     blindfold: false,
     autoFlipPvp: false,
+    playerName: "Mobile",
+    wifiServerUrl: "",
     puzzleSolved: 0,
     puzzleStreak: 0,
     puzzleBestStreak: 0,
@@ -300,8 +302,13 @@
   // Wi-Fi 1v1 Room State
   let wifiRoomCode = "";
   let wifiMyColor = "WHITE";
+  let wifiMyRole = "HOST";
+  let wifiPeerName = "Peer";
   let wifiPollTimer = null;
   let wifiLastCount = 0;
+  let wifiLastEventSeq = 0;
+  let wifiPingMs = null;
+  let wifiChatMessages = [];
 
   // Training State
   let trainCategory = "Tactics";
@@ -766,97 +773,288 @@
       `Solved: ${settings.puzzleSolved} | Streak: ${settings.puzzleStreak} (Best ${settings.puzzleBestStreak})`;
   }
 
-  // ---------------- WI-FI / HOTSPOT 1v1 RELAY ----------------
+  // ---------------- WI-FI / HOTSPOT & CROSS-DEVICE RELAY ----------------
   function stopWifiPolling() {
     if (wifiPollTimer) { clearInterval(wifiPollTimer); wifiPollTimer = null; }
   }
 
-  async function createWifiRoom() {
+  function getWifiApiBase() {
+    const inp = document.getElementById("wifiServerUrl");
+    let raw = (inp ? inp.value : settings.wifiServerUrl || "").trim().replace(/\/+$/, "");
+    if (!raw) return ".";
+    if (!/^https?:\/\//i.test(raw)) raw = "http://" + raw;
+    return raw;
+  }
+
+  function syncWifiPrefsFromInputs() {
+    const nameEl = document.getElementById("wifiPlayerName");
+    const urlEl = document.getElementById("wifiServerUrl");
+    if (nameEl) settings.playerName = (nameEl.value || "Mobile").trim().slice(0, 18) || "Mobile";
+    if (urlEl) settings.wifiServerUrl = urlEl.value.trim();
+    saveSettings();
+  }
+
+  function appendWifiChat(sender, text) {
+    wifiChatMessages.push({ sender, text });
+    if (wifiChatMessages.length > 50) wifiChatMessages.shift();
+    const box = document.getElementById("wifiChatLog");
+    if (box) {
+      box.innerHTML = wifiChatMessages.map((m) => `<div><strong>${m.sender}:</strong> ${m.text.replace(/</g, "&lt;")}</div>`).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  async function sendWifiEvent(type, extra = {}) {
+    if (!wifiRoomCode) return;
     try {
-      const wantColor = document.getElementById("wifiHostColor").value;
-      const resp = await fetch("./api/room/create", {
+      await fetch(`${getWifiApiBase()}/api/room/event`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hostColor: wantColor, fen: STANDARD_START_FEN }),
+        body: JSON.stringify({ code: wifiRoomCode, sender: wifiMyRole, type, ...extra }),
+      });
+    } catch {}
+  }
+
+  function applyLocalTakeback() {
+    if (moveHistory.length === 0) return;
+    const undone = game.undoRaw();
+    if (!undone) return;
+    moveHistory.pop();
+    sanHistory.pop();
+    if (positionTimeline.length > 1) positionTimeline.pop();
+    const tail = positionTimeline[positionTimeline.length - 1];
+    capturedPieces = tail ? [...tail.captured] : [];
+    lastMoveUci = tail ? tail.lastMove : "";
+    viewIndex = Math.max(0, positionTimeline.length - 1);
+    liveStatus = game.getStatus();
+    liveEvalCp = tail ? tail.evalCp : game.evaluateWhiteCp();
+    selectedSq = null;
+    hintArrows = [];
+    renderAll();
+  }
+
+  async function scanWifiRooms() {
+    syncWifiPrefsFromInputs();
+    const box = document.getElementById("wifiRoomsBox");
+    box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">Scanning rooms...</div>`;
+    try {
+      const resp = await fetch(`${getWifiApiBase()}/api/room/list`);
+      if (!resp.ok) throw new Error("Server returned " + resp.status);
+      const data = await resp.json();
+      const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+      if (rooms.length === 0) {
+        box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">No open rooms yet. Tap <strong>Create Room</strong> to host.</div>`;
+        return;
+      }
+      box.innerHTML = rooms.map((rm) => `
+        <button data-join-code="${rm.code}" style="text-align:left;background:var(--bg);border:1px solid var(--border);">
+          <strong>[${rm.code}]</strong> ${rm.hostName || "Host"} • ${rm.timeControl || "Untimed"} (${rm.guestJoined ? "In Game" : "Open"})
+        </button>
+      `).join("");
+      box.querySelectorAll("button[data-join-code]").forEach((btn) => {
+        btn.onclick = () => {
+          document.getElementById("wifiRoomInput").value = btn.dataset.joinCode;
+          joinWifiRoom();
+        };
+      });
+    } catch {
+      box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">Could not reach relay. Enter PC IP (e.g. <code>http://192.168.1.5:8080</code>) above.</div>`;
+    }
+  }
+
+  async function createWifiRoom() {
+    syncWifiPrefsFromInputs();
+    try {
+      const wantColor = document.getElementById("wifiHostColor").value;
+      const wantClock = document.getElementById("wifiHostClock").value;
+      const resp = await fetch(`${getWifiApiBase()}/api/room/create`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hostColor: wantColor,
+          hostName: settings.playerName,
+          timeControl: wantClock,
+          fen: STANDARD_START_FEN,
+        }),
       });
       if (!resp.ok) throw new Error("Server returned " + resp.status);
       const data = await resp.json();
       wifiRoomCode = data.code;
       wifiMyColor = data.hostColor;
+      wifiMyRole = "HOST";
+      wifiPeerName = "Waiting...";
       wifiLastCount = 0;
+      wifiLastEventSeq = 0;
+      wifiChatMessages = [];
+      document.getElementById("wifiChatLog").innerHTML = "Waiting for opponent...";
+      if (data.timeControl && TIME_CONTROLS[data.timeControl] !== undefined) {
+        settings.timeControl = data.timeControl;
+        saveSettings();
+      }
       flipped = wifiMyColor === "BLACK";
       document.getElementById("wifiRoomInput").value = wifiRoomCode;
       document.getElementById("wifiInfo").innerHTML =
-        `🏠 Room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> created! Share this code with your friend on the same Wi-Fi/Hotspot. You are <strong>${wifiMyColor}</strong>.`;
+        `🏠 Room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> (${data.timeControl}) ready! You are <strong>${wifiMyColor}</strong>.`;
       startNewGameState({ mode: "WIFI", fen: STANDARD_START_FEN, keepWifi: true });
       startWifiPolling();
     } catch {
       document.getElementById("wifiInfo").innerHTML =
-        `⚠️ Wi-Fi 1v1 requires opening this app from <code>python mobile_server.py</code> on a laptop over shared Wi-Fi/Hotspot. Use <strong>Pass & Play</strong> for single-phone 1v1!`;
+        `⚠️ Could not reach relay. Connect to same Wi-Fi/Hotspot and set <strong>Relay URL</strong> (e.g. <code>http://192.168.1.5:8080</code> from Desktop <code>📱</code>).`;
     }
   }
 
   async function joinWifiRoom() {
+    syncWifiPrefsFromInputs();
     const code = (document.getElementById("wifiRoomInput").value || "").trim().toUpperCase();
     if (!code) return;
     try {
-      const resp = await fetch("./api/room/join", {
+      const resp = await fetch(`${getWifiApiBase()}/api/room/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, guestName: settings.playerName }),
       });
       if (!resp.ok) throw new Error("Room not found");
       const data = await resp.json();
       wifiRoomCode = data.code;
       wifiMyColor = data.guestColor;
+      wifiMyRole = "GUEST";
+      wifiPeerName = data.hostName || "Host";
       wifiLastCount = 0;
+      wifiLastEventSeq = Array.isArray(data.events) ? data.events.length : 0;
+      wifiChatMessages = [];
+      document.getElementById("wifiChatLog").innerHTML = "Connected! Say hi 👋";
+      if (data.timeControl && TIME_CONTROLS[data.timeControl] !== undefined) {
+        settings.timeControl = data.timeControl;
+        saveSettings();
+      }
       flipped = wifiMyColor === "BLACK";
       document.getElementById("wifiInfo").innerHTML =
-        `🔗 Connected to room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> as <strong>${wifiMyColor}</strong>!`;
-      startNewGameState({ mode: "WIFI", fen: data.fen || STANDARD_START_FEN, keepWifi: true });
+        `🔗 Connected to <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> vs <strong>${wifiPeerName}</strong> as <strong>${wifiMyColor}</strong>!`;
+      startNewGameState({ mode: "WIFI", fen: data.initialFen || data.fen || STANDARD_START_FEN, keepWifi: true });
       if (Array.isArray(data.moves)) {
         for (const m of data.moves) {
           executeMoveUci(m.uci, { fromRemote: true, skipSave: true });
+          if (typeof m.wClock === "number" && typeof m.bClock === "number") {
+            whiteClock = m.wClock;
+            blackClock = m.bClock;
+          }
         }
         wifiLastCount = data.moves.length;
+        renderClocks();
       }
       startWifiPolling();
     } catch {
       document.getElementById("wifiInfo").innerHTML =
-        `⚠️ Could not join room <strong>${code}</strong>. Check the code and ensure both phones are connected to <code>mobile_server.py</code>.`;
+        `⚠️ Could not join room <strong>${code}</strong>. Check Room Code & Relay URL.`;
     }
   }
 
   async function sendWifiMove(uci, fen, san) {
     try {
-      await fetch("./api/room/move", {
+      const payload = { code: wifiRoomCode, uci, fen, san };
+      if (whiteClock !== null && blackClock !== null) {
+        payload.wClock = Math.round(whiteClock * 100) / 100;
+        payload.bClock = Math.round(blackClock * 100) / 100;
+      }
+      await fetch(`${getWifiApiBase()}/api/room/move`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: wifiRoomCode, uci, fen, san }),
+        body: JSON.stringify(payload),
       });
       wifiLastCount = moveHistory.length;
     } catch {}
+  }
+
+  function handleRemoteWifiEvent(ev) {
+    const t = ev.type;
+    if (t === "CHAT" && ev.text) {
+      appendWifiChat(ev.from_name || wifiPeerName, ev.text);
+      document.getElementById("wifiInfo").innerHTML = `💬 <strong>${ev.from_name || wifiPeerName}:</strong> ${String(ev.text).replace(/</g, "&lt;")}`;
+    } else if (t === "RESIGN" && !isGameOverStatus(liveStatus)) {
+      liveStatus = ev.side === "WHITE" ? "RESIGNED_WHITE" : "RESIGNED_BLACK";
+      playWoodSound("gameover");
+      recordCompletedIfNeeded();
+      renderStatus();
+    } else if (t === "DRAW_OFFER" && !isGameOverStatus(liveStatus)) {
+      const ok = window.confirm(`${wifiPeerName} offers a draw. Accept?`);
+      sendWifiEvent("DRAW_RESPONSE", { accepted: ok });
+      if (ok) {
+        liveStatus = "DRAW_AGREED";
+        playWoodSound("gameover");
+        recordCompletedIfNeeded();
+        renderStatus();
+      }
+    } else if (t === "DRAW_RESPONSE" && ev.accepted && !isGameOverStatus(liveStatus)) {
+      liveStatus = "DRAW_AGREED";
+      playWoodSound("gameover");
+      recordCompletedIfNeeded();
+      renderStatus();
+    } else if (t === "TAKEBACK_REQ" && !isGameOverStatus(liveStatus)) {
+      const ok = window.confirm(`${wifiPeerName} requests a Takeback (undo last move). Accept?`);
+      sendWifiEvent(ok ? "TAKEBACK_ACC" : "TAKEBACK_DEC");
+      if (ok) applyLocalTakeback();
+    } else if (t === "TAKEBACK_ACC" && !isGameOverStatus(liveStatus)) {
+      applyLocalTakeback();
+    } else if (t === "TAKEBACK_DEC") {
+      appendWifiChat("System", "Takeback declined.");
+    } else if (t === "REMATCH_REQ") {
+      const ok = window.confirm(`${wifiPeerName} wants a Rematch (swapped colors). Accept?`);
+      if (ok) sendWifiEvent("REMATCH_ACC", { initialFen: STANDARD_START_FEN });
+      if (ok) {
+        wifiMyColor = wifiMyColor === "WHITE" ? "BLACK" : "WHITE";
+        flipped = wifiMyColor === "BLACK";
+        wifiLastCount = 0;
+        startNewGameState({ mode: "WIFI", fen: STANDARD_START_FEN, keepWifi: true });
+      }
+    } else if (t === "REMATCH_ACC") {
+      wifiMyColor = wifiMyRole === "HOST" ? (ev.hostColor || (wifiMyColor === "WHITE" ? "BLACK" : "WHITE")) : (ev.guestColor || (wifiMyColor === "WHITE" ? "BLACK" : "WHITE"));
+      flipped = wifiMyColor === "BLACK";
+      wifiLastCount = 0;
+      startNewGameState({ mode: "WIFI", fen: ev.initialFen || STANDARD_START_FEN, keepWifi: true });
+    }
   }
 
   function startWifiPolling() {
     stopWifiPolling();
     wifiPollTimer = setInterval(async () => {
       if (gameMode !== "WIFI" || !wifiRoomCode) return;
+      const t0 = performance.now();
       try {
-        const resp = await fetch(`./api/room/state?code=${encodeURIComponent(wifiRoomCode)}`);
+        const resp = await fetch(`${getWifiApiBase()}/api/room/state?code=${encodeURIComponent(wifiRoomCode)}`);
         if (!resp.ok) return;
         const data = await resp.json();
+        wifiPingMs = Math.max(1, Math.round(performance.now() - t0));
+        if (wifiMyRole === "HOST" && data.guestJoined && data.guestName) {
+          wifiPeerName = data.guestName;
+        } else if (wifiMyRole === "GUEST" && data.hostName) {
+          wifiPeerName = data.hostName;
+        }
         if (Array.isArray(data.moves) && data.moves.length > wifiLastCount) {
           for (let i = wifiLastCount; i < data.moves.length; i++) {
             const mv = data.moves[i];
+            if (typeof mv.wClock === "number" && typeof mv.bClock === "number") {
+              whiteClock = mv.wClock;
+              blackClock = mv.bClock;
+            }
             if (i >= moveHistory.length) {
               executeMoveUci(mv.uci, { fromRemote: true });
             }
           }
           wifiLastCount = data.moves.length;
         }
+        if (Array.isArray(data.events) && data.events.length > wifiLastEventSeq) {
+          for (let i = wifiLastEventSeq; i < data.events.length; i++) {
+            const ev = data.events[i];
+            if (ev.sender !== wifiMyRole) {
+              handleRemoteWifiEvent(ev);
+            }
+          }
+          wifiLastEventSeq = data.events.length;
+        }
+        renderPlayerStrips();
+        renderStatus();
       } catch {}
-    }, 900);
+    }, 750);
   }
 
   // ---------------- GAME RESET ----------------
@@ -1194,7 +1392,7 @@
     const nameFor = (isWhite) => {
       if (gameMode === "PvAI") return isWhite === (humanColor === "WHITE") ? (isWhite ? "White (You)" : "Black (You)") : (isWhite ? "White (AI)" : "Black (AI)");
       if (gameMode === "AIvAI") return isWhite ? "White (Gambit AI)" : "Black (Gambit AI)";
-      if (gameMode === "WIFI") return isWhite === (wifiMyColor === "WHITE") ? `${isWhite ? "White" : "Black"} (You)` : `${isWhite ? "White" : "Black"} (Peer)`;
+      if (gameMode === "WIFI") return isWhite === (wifiMyColor === "WHITE") ? `${isWhite ? "White" : "Black"} (${settings.playerName || "You"})` : `${isWhite ? "White" : "Black"} (${wifiPeerName || "Peer"})`;
       return isWhite ? "White" : "Black";
     };
 
@@ -1243,7 +1441,10 @@
     else if (gameMode === "AIvAI" && aiVsAiPaused) txt += " (AI Paused)";
 
     document.getElementById("statusLabel").textContent = txt;
-    document.getElementById("modeBadge").textContent = gameMode === "Puzzle" ? trainCategory : gameMode;
+    document.getElementById("modeBadge").textContent =
+      gameMode === "Puzzle"
+        ? trainCategory
+        : (gameMode === "WIFI" && wifiPingMs ? `WIFI ${wifiPingMs}ms` : gameMode);
     document.getElementById("openingBanner").textContent = detectOpeningName(moveHistory, initialFen);
     updateAiVsAiButtons();
   }
@@ -1377,13 +1578,23 @@
     // Game actions
     document.getElementById("btnResign").onclick = () => {
       if (isGameOverStatus(liveStatus) || gameMode === "Puzzle") return;
-      liveStatus = game.turn === "w" ? "RESIGNED_WHITE" : "RESIGNED_BLACK";
+      if (gameMode === "WIFI" && wifiRoomCode) {
+        liveStatus = wifiMyColor === "WHITE" ? "RESIGNED_WHITE" : "RESIGNED_BLACK";
+        sendWifiEvent("RESIGN", { side: wifiMyColor });
+      } else {
+        liveStatus = game.turn === "w" ? "RESIGNED_WHITE" : "RESIGNED_BLACK";
+      }
       playWoodSound("gameover");
       recordCompletedIfNeeded();
       renderStatus();
     };
     document.getElementById("btnDraw").onclick = () => {
       if (isGameOverStatus(liveStatus) || gameMode === "Puzzle") return;
+      if (gameMode === "WIFI" && wifiRoomCode) {
+        sendWifiEvent("DRAW_OFFER", { side: wifiMyColor });
+        appendWifiChat("System", "Draw offer sent.");
+        return;
+      }
       liveStatus = "DRAW_AGREED";
       playWoodSound("gameover");
       recordCompletedIfNeeded();
@@ -1436,14 +1647,50 @@
     };
 
     // Wi-Fi 1v1
+    document.getElementById("wifiPlayerName").value = settings.playerName || "Mobile";
+    document.getElementById("wifiServerUrl").value = settings.wifiServerUrl || "";
     document.getElementById("btnWifiHost").onclick = createWifiRoom;
+    document.getElementById("btnWifiScanRooms").onclick = scanWifiRooms;
     document.getElementById("btnWifiJoin").onclick = joinWifiRoom;
     document.getElementById("btnWifiLeave").onclick = () => {
       stopWifiPolling();
       wifiRoomCode = "";
+      wifiPingMs = null;
       document.getElementById("wifiInfo").textContent = "Disconnected from Wi-Fi room.";
       startNewGameState({ mode: "PvAI" });
     };
+    document.getElementById("btnWifiTakeback").onclick = () => {
+      if (gameMode === "WIFI" && wifiRoomCode && moveHistory.length > 0 && !isGameOverStatus(liveStatus)) {
+        sendWifiEvent("TAKEBACK_REQ");
+        appendWifiChat("System", "Takeback request sent.");
+      }
+    };
+    document.getElementById("btnWifiRematch").onclick = () => {
+      if (gameMode === "WIFI" && wifiRoomCode) {
+        sendWifiEvent("REMATCH_REQ");
+        appendWifiChat("System", "Rematch request sent.");
+      }
+    };
+    document.querySelectorAll(".wifi-rx").forEach((btn) => {
+      btn.onclick = () => {
+        if (gameMode === "WIFI" && wifiRoomCode) {
+          sendWifiEvent("CHAT", { from_name: settings.playerName, text: btn.dataset.rx });
+          appendWifiChat(settings.playerName, btn.dataset.rx);
+        }
+      };
+    });
+    const sendMobileChat = () => {
+      const inp = document.getElementById("wifiChatInput");
+      const msg = (inp.value || "").trim();
+      if (!msg || !wifiRoomCode) return;
+      inp.value = "";
+      sendWifiEvent("CHAT", { from_name: settings.playerName, text: msg });
+      appendWifiChat(settings.playerName, msg);
+    };
+    document.getElementById("btnWifiSendChat").onclick = sendMobileChat;
+    document.getElementById("wifiChatInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMobileChat();
+    });
 
     // Tools: FEN / PGN / Library
     document.getElementById("btnCopyFen").onclick = () => {

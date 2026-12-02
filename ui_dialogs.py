@@ -23,6 +23,7 @@ from lan_net import (
     get_local_ip_addresses,
     is_link_local_ip,
     is_private_wifi_ip,
+    list_http_rooms,
     list_serial_ports,
     parse_lan_address,
 )
@@ -448,14 +449,57 @@ class UIDialogsMixin:
             tk.Label(
                 dialog,
                 text=(
-                    "Connect both laptops to the same Wi-Fi, Phone Hotspot, or USB4/Thunderbolt cable.\n"
-                    "If Windows Firewall blocks auto-scan on a Hotspot, type Host IP:Port directly."
+                    "Play Laptop ↔ Laptop on Wi-Fi/Hotspot/Cable, or PC ↔ Phone / Online via Room Code.\n"
+                    "Supports in-game Chat, Takeback, Clocks, Rematch & live Ping (ms)."
                 ),
                 font=("Segoe UI", 8), fg=t["muted"], bg=t["sidebar"], justify="center", padx=18
             ).pack(pady=(0, 8))
 
-            # Host panel
-            host_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            # Shared identity & match setup bar
+            meta_row = tk.Frame(dialog, bg=t["sidebar"], padx=20)
+            meta_row.pack(fill="x", pady=(0, 8))
+            tk.Label(meta_row, text="Your Name:", font=("Segoe UI", 9, "bold"), fg=t["text"], bg=t["sidebar"]).pack(side="left")
+            nick_var = tk.StringVar(value=getattr(self, "player_name", "Player") or "Player")
+            tk.Entry(
+                meta_row, textvariable=nick_var, width=14, font=("Segoe UI", 9),
+                bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=4
+            ).pack(side="left", padx=(6, 12))
+            tk.Label(meta_row, text="Clock:", font=("Segoe UI", 9, "bold"), fg=t["text"], bg=t["sidebar"]).pack(side="left")
+            tc_choices = list(TIME_CONTROLS.keys())
+            lan_tc_var = tk.StringVar(value=self.time_control_name if self.time_control_name in tc_choices else tc_choices[0])
+            tc_menu = tk.OptionMenu(meta_row, lan_tc_var, *tc_choices)
+            tc_menu.config(font=("Segoe UI", 8), bg=t["btn_bg"], fg=t["text"], highlightthickness=0, bd=0)
+            tc_menu.pack(side="left", padx=(6, 0), fill="x", expand=True)
+
+            # Mode tabs inside modal
+            tab_row = tk.Frame(dialog, bg=t["sidebar"], padx=20)
+            tab_row.pack(fill="x", pady=(0, 8))
+            tab_direct_frame = tk.Frame(dialog, bg=t["sidebar"])
+            tab_room_frame = tk.Frame(dialog, bg=t["sidebar"])
+
+            tab_direct_btn = tk.Button(tab_row, text="📶 Laptop ↔ Laptop (Wi-Fi / Cable)", font=("Segoe UI", 9, "bold"), relief="flat", bd=0, pady=5, cursor="hand2")
+            tab_room_btn = tk.Button(tab_row, text="🌍 PC ↔ Phone / Online Room", font=("Segoe UI", 9, "bold"), relief="flat", bd=0, pady=5, cursor="hand2")
+            tab_direct_btn.pack(side="left", fill="x", expand=True, padx=(0, 3))
+            tab_room_btn.pack(side="left", fill="x", expand=True, padx=(3, 0))
+
+            def show_tab(kind):
+                if kind == "room":
+                    tab_direct_frame.pack_forget()
+                    tab_room_frame.pack(fill="x")
+                    tab_direct_btn.config(bg=t["btn_bg"], fg=t["muted"])
+                    tab_room_btn.config(bg=t["accent_blue"], fg="#FFFFFF")
+                else:
+                    tab_room_frame.pack_forget()
+                    tab_direct_frame.pack(fill="x")
+                    tab_direct_btn.config(bg=t["accent_blue"], fg="#FFFFFF")
+                    tab_room_btn.config(bg=t["btn_bg"], fg=t["muted"])
+                dialog.update_idletasks()
+
+            tab_direct_btn.config(command=lambda: show_tab("direct"))
+            tab_room_btn.config(command=lambda: show_tab("room"))
+
+            # ---------- TAB 1: DIRECT WI-FI / HOTSPOT / CABLE ----------
+            host_card = tk.Frame(tab_direct_frame, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
             host_card.pack(fill="x", padx=20, pady=(0, 8))
             host_hdr = tk.Frame(host_card, bg=t["card"])
             host_hdr.pack(fill="x")
@@ -506,8 +550,9 @@ class UIDialogsMixin:
                 self.start_lan_host(
                     port=p,
                     host_side=host_side_var.get(),
-                    time_control=self.time_control_name,
+                    time_control=lan_tc_var.get(),
                     chess960=bool(host_960_var.get()),
+                    player_name=nick_var.get(),
                 )
 
             tk.Button(
@@ -517,7 +562,7 @@ class UIDialogsMixin:
             ).pack(fill="x", pady=(6, 0))
 
             # Join / Auto-Discovery panel
-            join_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            join_card = tk.Frame(tab_direct_frame, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
             join_card.pack(fill="x", padx=20, pady=(0, 8))
             j_hdr = tk.Frame(join_card, bg=t["card"])
             j_hdr.pack(fill="x")
@@ -532,7 +577,7 @@ class UIDialogsMixin:
                 selectforeground="#FFFFFF", bd=0, highlightthickness=1, highlightbackground=t["border"]
             )
             peer_list.pack(fill="x", pady=(6, 6))
-            peer_list.insert(tk.END, "  Scanning cable / LAN for Gambit hosts...")
+            peer_list.insert(tk.END, "  Scanning Wi-Fi / Hotspot / Cable...")
 
             default_connect = f"{(wifi_ips[0] if wifi_ips else (cable_ips[0] if cable_ips else '127.0.0.1'))}:{DEFAULT_LAN_PORT}"
             addr_var = tk.StringVar(value=default_connect)
@@ -591,7 +636,7 @@ class UIDialogsMixin:
                     messagebox.showerror("Invalid Address", str(exc), parent=dialog)
                     return
                 dialog.destroy()
-                self.join_lan_game(h, p)
+                self.join_lan_game(h, p, player_name=nick_var.get())
 
             tk.Button(
                 join_card, text="Connect & Play", font=("Segoe UI", 9, "bold"),
@@ -600,7 +645,7 @@ class UIDialogsMixin:
             ).pack(fill="x")
 
             # Serial / USB-C COM Bridge panel
-            ser_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
+            ser_card = tk.Frame(tab_direct_frame, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
             ser_card.pack(fill="x", padx=20, pady=(0, 8))
             tk.Label(
                 ser_card, text="USB-C Serial / UART Bridge (COM Port)", font=("Segoe UI", 9, "bold"),
@@ -633,11 +678,12 @@ class UIDialogsMixin:
                     self.start_serial_host(
                         chosen_p,
                         host_side=host_side_var.get(),
-                        time_control=self.time_control_name,
+                        time_control=lan_tc_var.get(),
                         chess960=bool(host_960_var.get()),
+                        player_name=nick_var.get(),
                     )
                 else:
-                    self.join_serial_game(chosen_p)
+                    self.join_serial_game(chosen_p, player_name=nick_var.get())
 
             tk.Button(
                 ser_row, text="⟳", font=("Segoe UI", 8, "bold"),
@@ -654,6 +700,138 @@ class UIDialogsMixin:
                 bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
                 command=lambda: do_ser(False)
             ).pack(side="left", padx=(2, 0))
+
+            # ---------- TAB 2: CROSS-DEVICE (PC <-> PHONE / ONLINE ROOM) ----------
+            room_card = tk.Frame(tab_room_frame, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=10)
+            room_card.pack(fill="x", padx=20, pady=(0, 8))
+            tk.Label(
+                room_card, text="Play Desktop ↔ Phone or Online via Room Server", font=("Segoe UI", 10, "bold"),
+                fg=t["accent_soft"], bg=t["card"]
+            ).pack(anchor="w")
+            tk.Label(
+                room_card,
+                text=(
+                    "Leave URL blank/local to host right from this PC on Wi-Fi/Hotspot.\n"
+                    "For different networks/cities, paste your shared https:// tunnel or relay URL."
+                ),
+                font=("Segoe UI", 8), fg=t["muted"], bg=t["card"], justify="left"
+            ).pack(anchor="w", pady=(2, 6))
+
+            default_relay = getattr(self, "relay_server_url", "") or (
+                f"http://127.0.0.1:{getattr(self, '_mobile_port', 8080)}"
+            )
+            relay_url_var = tk.StringVar(value=default_relay)
+            tk.Label(room_card, text="Relay Server URL:", font=("Segoe UI", 8, "bold"), fg=t["text"], bg=t["card"]).pack(anchor="w")
+            tk.Entry(
+                room_card, textvariable=relay_url_var, font=("Consolas", 9),
+                bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
+            ).pack(fill="x", pady=(2, 8))
+
+            def do_host_room():
+                res = self.start_http_room_host(
+                    base_url=relay_url_var.get(),
+                    host_side=host_side_var.get(),
+                    time_control=lan_tc_var.get(),
+                    chess960=bool(host_960_var.get()),
+                    player_name=nick_var.get(),
+                )
+                if res:
+                    info, share_url = res
+                    dialog.destroy()
+                    messagebox.showinfo(
+                        "Cross-Play Room Ready",
+                        f"Room Code: {info['code']}\nColor: {info['hostColor']} | Clock: {info['timeControl']}\n\n"
+                        f"On Phone (Chrome/Safari/APK) or Friend's PC:\nOpen/Connect to: {share_url}\nEnter Room Code: {info['code']}"
+                    )
+
+            tk.Button(
+                room_card, text="🏠 Host Cross-Play Room (Auto-Starts PC Server)", font=("Segoe UI", 9, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=do_host_room
+            ).pack(fill="x", pady=(0, 8))
+
+            rm_hdr = tk.Frame(room_card, bg=t["card"])
+            rm_hdr.pack(fill="x")
+            tk.Label(rm_hdr, text="Active Rooms / Join by Code:", font=("Segoe UI", 9, "bold"), fg=t["accent_soft"], bg=t["card"]).pack(side="left")
+
+            room_list = tk.Listbox(
+                room_card, height=3, font=("Consolas", 9),
+                bg=t["list_bg"], fg=t["text"], selectbackground=t["accent_blue"],
+                selectforeground="#FFFFFF", bd=0, highlightthickness=1, highlightbackground=t["border"]
+            )
+            room_list.pack(fill="x", pady=(4, 6))
+            room_items = []
+            room_code_var = tk.StringVar()
+
+            def refresh_rooms():
+                room_list.delete(0, tk.END)
+                room_list.insert(tk.END, "  Checking rooms...")
+
+                def _w():
+                    try:
+                        items = list_http_rooms(relay_url_var.get() or f"http://127.0.0.1:{getattr(self, '_mobile_port', 8080)}")
+                    except Exception:
+                        items = []
+                    if not dialog.winfo_exists():
+                        return
+
+                    def _apply():
+                        room_items.clear()
+                        room_items.extend(items)
+                        room_list.delete(0, tk.END)
+                        if not items:
+                            room_list.insert(tk.END, "  No open rooms yet — Host one above or type code below.")
+                        else:
+                            for rm in items:
+                                st_tag = "In Game" if rm.get("guestJoined") else "Open"
+                                room_list.insert(tk.END, f" [{rm['code']}] {rm['hostName']} ({rm['timeControl']}) - {st_tag}")
+                            room_code_var.set(items[0]["code"])
+
+                    dialog.after(0, _apply)
+
+                threading.Thread(target=_w, daemon=True).start()
+
+            def on_select_room(_ev=None):
+                sel = room_list.curselection()
+                if sel and sel[0] < len(room_items):
+                    room_code_var.set(room_items[sel[0]]["code"])
+
+            room_list.bind("<<ListboxSelect>>", on_select_room)
+            tk.Button(
+                rm_hdr, text="⟳ Scan Rooms", font=("Segoe UI", 8, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=8, pady=2,
+                cursor="hand2", command=refresh_rooms
+            ).pack(side="right")
+
+            rm_join_row = tk.Frame(room_card, bg=t["card"])
+            rm_join_row.pack(fill="x", pady=(0, 6))
+            tk.Entry(
+                rm_join_row, textvariable=room_code_var, width=10, font=("Consolas", 11, "bold"),
+                bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
+            ).pack(side="left", padx=(0, 6))
+
+            def do_join_room():
+                code = room_code_var.get().strip().upper()
+                if not code:
+                    messagebox.showinfo("Room Code Needed", "Enter or select a Room Code first.", parent=dialog)
+                    return
+                url = relay_url_var.get().strip()
+                dialog.destroy()
+                self.join_http_room_game(url, code, player_name=nick_var.get())
+
+            tk.Button(
+                rm_join_row, text="🔗 Join Room & Play", font=("Segoe UI", 9, "bold"),
+                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                command=do_join_room
+            ).pack(side="left", fill="x", expand=True)
+
+            tk.Label(
+                tab_room_frame,
+                text="Internet Tip: Run `ssh -R 80:localhost:8080 nokey@localhost.run` in PowerShell for an instant https:// link!",
+                font=("Segoe UI", 8), fg=t["muted"], bg=t["sidebar"], padx=20
+            ).pack(pady=(0, 6))
+
+            show_tab("direct")
 
             tk.Button(
                 dialog, text="Close", font=("Segoe UI", 9),

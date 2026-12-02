@@ -55,7 +55,14 @@ from evaluation import (
     evaluate_board,
     format_evaluation_summary,
 )
-from lan_net import DEFAULT_LAN_PORT, LANSession, SerialSession, get_local_ip_addresses
+from lan_net import (
+    DEFAULT_LAN_PORT,
+    HttpRoomSession,
+    LANSession,
+    SerialSession,
+    get_local_ip_addresses,
+    normalize_server_url,
+)
 from puzzles import PUZZLES
 from themes import (
     AI_DIFFICULTY_DEPTHS,
@@ -144,6 +151,15 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.lan_session = None
         self._lan_connected = False
         self._lan_waiting_port = None
+        default_nick = (os.environ.get("USERNAME") or os.environ.get("USER") or "Player")[:18]
+        self.player_name = str(saved_prefs.get("player_name", "") or default_nick)
+        self.relay_server_url = str(saved_prefs.get("relay_server_url", "") or "")
+        self._lan_peer_name = "Opponent"
+        self._lan_ping_ms = None
+        self._lan_chat_log = []
+        self._lan_unread_chat = 0
+        self._lan_chat_win = None
+        self._lan_ping_after_id = None
         self.training_category = "Tactics"
         self.drill_solved = int(saved_prefs.get("drill_solved", 0))
         self.variation_mode = False
@@ -1388,6 +1404,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 "external_uci_path": getattr(self, "external_uci_path", ""),
                 "external_uci_name": getattr(self, "external_uci_name", ""),
                 "use_external_uci": bool(getattr(self, "use_external_uci", False)),
+                "player_name": getattr(self, "player_name", "Player"),
+                "relay_server_url": getattr(self, "relay_server_url", ""),
             },
             path=self.settings_path,
         )
@@ -1442,13 +1460,65 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self.update_evaluation_panel(self.board)
 
     def _close_lan_session(self):
+        ping_aid = getattr(self, "_lan_ping_after_id", None)
+        self._lan_ping_after_id = None
+        if ping_aid is not None:
+            try:
+                self.root.after_cancel(ping_aid)
+            except Exception:
+                pass
+        chat_win = getattr(self, "_lan_chat_win", None)
+        self._lan_chat_win = None
+        if chat_win is not None:
+            try:
+                if chat_win.winfo_exists():
+                    chat_win.destroy()
+            except Exception:
+                pass
         sess = getattr(self, "lan_session", None)
         self.lan_session = None
         self._lan_connected = False
         self._lan_waiting_port = None
         self._lan_host_meta = None
+        self._lan_ping_ms = None
+        self._lan_unread_chat = 0
+        self._lan_chat_log = []
         if sess is not None:
             sess.close()
+
+    def _refresh_lan_mode_label(self):
+        if self.closing or self.game_mode != MODE_LAN:
+            return
+        side_txt = "White" if self.human_color == HUMAN_COLOR_WHITE else "Black"
+        peer = getattr(self, "_lan_peer_name", "Opponent") or "Opponent"
+        ping = getattr(self, "_lan_ping_ms", None)
+        ping_txt = f" • {ping} ms" if isinstance(ping, int) else ""
+        sess = getattr(self, "lan_session", None)
+        room_tag = f" [Room {sess.room_code}]" if (isinstance(sess, HttpRoomSession) and sess.room_code) else ""
+        self.mode_label.config(text=f"Wi-Fi/LAN{room_tag}: You ({side_txt}) vs {peer}{ping_txt}")
+
+    def _schedule_lan_ping(self):
+        ping_aid = getattr(self, "_lan_ping_after_id", None)
+        if ping_aid is not None:
+            try:
+                self.root.after_cancel(ping_aid)
+            except Exception:
+                pass
+            self._lan_ping_after_id = None
+        if self.closing or self.game_mode != MODE_LAN or not self.lan_session or not self.lan_session.connected:
+            return
+        if not isinstance(self.lan_session, HttpRoomSession):
+            self.lan_session.send("PING", ts=time.monotonic())
+        self._lan_ping_after_id = self.root.after(3000, self._schedule_lan_ping)
+
+    def _set_player_identity(self, player_name=None, relay_url=None):
+        if player_name is not None:
+            clean = str(player_name).strip()[:18]
+            if clean:
+                self.player_name = clean
+        if relay_url is not None:
+            self.relay_server_url = normalize_server_url(relay_url)
+        self._save_preferences()
 
     @staticmethod
     def _resolve_host_color(host_side):
@@ -1475,14 +1545,23 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
         return on_conn, on_msg, on_disc
 
-    def start_lan_host(self, port=DEFAULT_LAN_PORT, host_side="White", time_control="Untimed", chess960=False):
+    def start_lan_host(
+        self,
+        port=DEFAULT_LAN_PORT,
+        host_side="White",
+        time_control="Untimed",
+        chess960=False,
+        player_name=None,
+    ):
         if self.engine_busy:
             return
+        self._set_player_identity(player_name=player_name)
         self._close_lan_session()
         chosen_color = self._resolve_host_color(host_side)
         init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
         self._lan_host_meta = {
             "host_color": chosen_color,
+            "host_name": self.player_name,
             "time_control": time_control,
             "initial_fen": init_fen,
             "chess960": bool(chess960),
@@ -1506,9 +1585,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         host_hint = host_ips[0] if host_ips else "127.0.0.1"
         self.mode_label.config(text=f"Wi-Fi/LAN: Share {host_hint}:{bound} (waiting...)")
 
-    def join_lan_game(self, host, port=DEFAULT_LAN_PORT):
+    def join_lan_game(self, host, port=DEFAULT_LAN_PORT, player_name=None):
         if self.engine_busy:
             return
+        self._set_player_identity(player_name=player_name)
         self._close_lan_session()
         self._lan_host_meta = None
         self._lan_hello_received = False
@@ -1525,15 +1605,119 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
         self.lan_session = sess
 
-    def start_serial_host(self, port_name, host_side="White", time_control="Untimed", chess960=False, baudrate=115200):
+    def start_http_room_host(
+        self,
+        base_url="",
+        host_side="White",
+        time_control="Untimed",
+        chess960=False,
+        player_name=None,
+    ):
         if self.engine_busy:
             return
+        self._set_player_identity(player_name=player_name, relay_url=base_url)
+        self._close_lan_session()
+        chosen_color = self._resolve_host_color(host_side)
+        init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
+
+        target_url = normalize_server_url(base_url)
+        if not target_url or "127.0.0.1" in target_url or "localhost" in target_url:
+            from mobile_server import start_mobile_server
+
+            if not getattr(self, "_mobile_server", None):
+                try:
+                    srv, port, _ = start_mobile_server(port=8080)
+                except OSError:
+                    srv, port, _ = start_mobile_server(port=0)
+                self._mobile_server = srv
+                self._mobile_port = port
+            target_url = f"http://127.0.0.1:{self._mobile_port}"
+
+        self._lan_host_meta = {
+            "host_color": chosen_color,
+            "host_name": self.player_name,
+            "time_control": time_control,
+            "initial_fen": init_fen,
+            "chess960": bool(chess960),
+        }
+
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            True, chosen_color, time_control, init_fen, chess960
+        )
+
+        def on_lat(ms):
+            if not self.closing:
+                self._lan_ping_ms = ms
+                self.root.after(0, self._refresh_lan_mode_label)
+
+        sess = HttpRoomSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc, on_latency=on_lat)
+        try:
+            info = sess.start_host(
+                target_url,
+                host_color=chosen_color,
+                host_name=self.player_name,
+                time_control=time_control,
+                initial_fen=init_fen,
+                chess960=chess960,
+            )
+        except Exception as exc:
+            sess.close()
+            messagebox.showerror("Room Host Error", f"Could not create room on {target_url}:\n{exc}")
+            return None
+
+        self.lan_session = sess
+        self._lan_hello_received = False
+        host_ips = get_local_ip_addresses()
+        share_url = target_url
+        if "127.0.0.1" in target_url and getattr(self, "_mobile_port", None) and host_ips:
+            share_url = f"http://{host_ips[0]}:{self._mobile_port}"
+        self.mode_label.config(text=f"Room {info['code']} ready • Share {share_url}")
+        return info, share_url
+
+    def join_http_room_game(self, base_url, room_code, player_name=None):
+        if self.engine_busy:
+            return
+        self._set_player_identity(player_name=player_name, relay_url=base_url)
+        self._close_lan_session()
+        self._lan_host_meta = None
+        self._lan_hello_received = False
+
+        target_url = normalize_server_url(base_url)
+        if not target_url:
+            if getattr(self, "_mobile_port", None):
+                target_url = f"http://127.0.0.1:{self._mobile_port}"
+            else:
+                messagebox.showerror("Room Connect Error", "Please enter the server URL (e.g. http://192.168.1.5:8080).")
+                return
+
+        on_conn, on_msg, on_disc = self._make_lan_callbacks(
+            False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False
+        )
+
+        def on_lat(ms):
+            if not self.closing:
+                self._lan_ping_ms = ms
+                self.root.after(0, self._refresh_lan_mode_label)
+
+        sess = HttpRoomSession(on_message=on_msg, on_connect=on_conn, on_disconnect=on_disc, on_latency=on_lat)
+        self.lan_session = sess
+        try:
+            sess.join(target_url, room_code, guest_name=self.player_name)
+        except Exception as exc:
+            self._close_lan_session()
+            messagebox.showerror("Room Connect Error", f"Could not join room {room_code} at {target_url}:\n{exc}")
+
+    def start_serial_host(self, port_name, host_side="White", time_control="Untimed", chess960=False, baudrate=115200, player_name=None):
+        if self.engine_busy:
+            return
+        self._set_player_identity(player_name=player_name)
         self._close_lan_session()
         self._lan_hello_received = False
         chosen_color = self._resolve_host_color(host_side)
         init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
         self._lan_host_meta = {
             "host_color": chosen_color,
+            "host_name": self.player_name,
             "time_control": time_control,
             "initial_fen": init_fen,
             "chess960": bool(chess960),
@@ -1549,9 +1733,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self._close_lan_session()
             messagebox.showerror("Serial Cable Error", f"Could not open {port_name}:\n{exc}")
 
-    def join_serial_game(self, port_name, baudrate=115200):
+    def join_serial_game(self, port_name, baudrate=115200, player_name=None):
         if self.engine_busy:
             return
+        self._set_player_identity(player_name=player_name)
         self._close_lan_session()
         self._lan_host_meta = None
         self._lan_hello_received = False
@@ -1562,7 +1747,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.lan_session = sess
         try:
             sess.open_port(port_name, baudrate=baudrate, is_host=False)
-            sess.send("HELLO_REQ")
+            sess.send("HELLO_REQ", guest_name=self.player_name)
         except Exception as exc:
             self._close_lan_session()
             messagebox.showerror("Serial Cable Error", f"Could not open {port_name}:\n{exc}")
@@ -1570,12 +1755,19 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
     def _on_lan_connected(self, is_host, local_color, time_control, initial_fen, chess960, peer_addr):
         self._lan_connected = True
         self._lan_waiting_port = None
+        sess = getattr(self, "lan_session", None)
+        if isinstance(sess, HttpRoomSession) and getattr(sess, "peer_name", None):
+            self._lan_peer_name = sess.peer_name
+        else:
+            self._lan_peer_name = "Opponent"
+        self._schedule_lan_ping()
         if is_host:
             self._lan_hello_received = True
-            if self.lan_session:
-                self.lan_session.send(
+            if sess:
+                sess.send(
                     "HELLO",
                     host_color=local_color,
+                    host_name=self.player_name,
                     time_control=time_control,
                     initial_fen=initial_fen,
                     chess960=bool(chess960),
@@ -1583,10 +1775,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self._start_lan_board(local_color, time_control, initial_fen)
         else:
             self.mode_label.config(text=f"Wi-Fi/LAN: Connected ({peer_addr}), syncing...")
-            if self.lan_session and not getattr(self, "_lan_hello_received", False):
-                self.lan_session.send("HELLO_REQ")
+            if sess and not getattr(self, "_lan_hello_received", False):
+                sess.send("HELLO_REQ", guest_name=self.player_name)
 
-    def _start_lan_board(self, local_color, time_control, initial_fen):
+    def _start_lan_board(self, local_color, time_control, initial_fen, replay_moves=None):
         self._stop_clock()
         self._stop_autoplay()
         self._exit_variation_if_active()
@@ -1595,12 +1787,17 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._update_controls()
         threading.Thread(
             target=self._init_lan_board_worker,
-            args=(local_color, time_control, initial_fen),
+            args=(local_color, time_control, initial_fen, list(replay_moves or [])),
             daemon=True,
         ).start()
 
-    def _init_lan_board_worker(self, local_color, time_control, initial_fen):
+    def _init_lan_board_worker(self, local_color, time_control, initial_fen, replay_moves=None):
         try:
+            applied_moves = []
+            applied_san = []
+            cap_white = []
+            cap_black = []
+            last_mv = None
             with self.engine_lock:
                 self._ensure_engine_alive(replay_state=False)
                 self.engine.stdin.write("NEW_GAME\n")
@@ -1613,17 +1810,52 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                         raise RuntimeError(f"Invalid LAN FEN: {target_fen}")
                     target_fen = get_fen(self.engine)
                 board, moves, status, turn = get_position(self.engine)
+                for mv in (replay_moves or []):
+                    b_before = [row[:] for row in board]
+                    l_before = list(moves)
+                    if send_move_to_engine(self.engine, mv) != "MOVE_OK":
+                        break
+                    cap = get_captured_piece(b_before, mv)
+                    if cap:
+                        (cap_white if cap.islower() else cap_black).append(cap)
+                    board, moves, status, turn = get_position(self.engine)
+                    applied_moves.append(mv)
+                    applied_san.append(format_san_move(b_before, l_before, mv, next_status=status))
+                    last_mv = mv
                 engine_eval = get_engine_evaluation(self.engine)
                 ai_eval = self._compute_live_ai_eval(status, turn)
-            if not self.closing:
-                self.root.after(
-                    0,
-                    lambda: self._apply_new_game_state(
-                        board, moves, status, turn, engine_eval,
-                        (MODE_LAN, local_color, time_control),
-                        ai_eval, target_fen
-                    ),
+
+            def _finish_lan_sync():
+                self._apply_new_game_state(
+                    board, moves, status, turn, engine_eval,
+                    (MODE_LAN, local_color, time_control),
+                    ai_eval, target_fen
                 )
+                if applied_moves:
+                    self.move_history = applied_moves
+                    self.san_history = applied_san
+                    self.captured_by_white = cap_white
+                    self.captured_by_black = cap_black
+                    self.last_move = last_mv
+                    self.position_history = [{
+                        "board": [r[:] for r in board],
+                        "legal_moves": list(moves),
+                        "status": status,
+                        "turn": turn,
+                        "last_move": last_mv,
+                        "captured_by_white": list(cap_white),
+                        "captured_by_black": list(cap_black),
+                        "engine_eval": engine_eval,
+                        "ai_eval": ai_eval,
+                    }]
+                    self.view_index = 0
+                    self.update_move_history()
+                    self._refresh_captured_display()
+                    self.draw_board()
+                self._refresh_lan_mode_label()
+
+            if not self.closing:
+                self.root.after(0, _finish_lan_sync)
         except Exception as exc:
             if not self.closing:
                 self.root.after(0, lambda err=str(exc): self._handle_move_error("LAN Sync Error", err))
@@ -1633,19 +1865,44 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
         mtype = msg.get("type")
         if mtype == "HELLO_REQ":
+            guest_nick = str(msg.get("guest_name") or "").strip()[:18]
+            if guest_nick:
+                self._lan_peer_name = guest_nick
+                self._refresh_clocks()
+                self._refresh_lan_mode_label()
             meta = getattr(self, "_lan_host_meta", None)
             if meta and self.lan_session and self.lan_session.connected:
                 self.lan_session.send("HELLO", **meta)
+            return
+        if mtype == "PING":
+            if self.lan_session and self.lan_session.connected:
+                self.lan_session.send("PONG", ts=msg.get("ts"))
+            return
+        if mtype == "PONG":
+            ts = msg.get("ts")
+            if isinstance(ts, (int, float)):
+                self._lan_ping_ms = max(1, int(round((time.monotonic() - float(ts)) * 1000)))
+                self._refresh_lan_mode_label()
+            return
+        if mtype == "CHAT":
+            sender_name = str(msg.get("from_name") or self._lan_peer_name or "Opponent")[:18]
+            body = str(msg.get("text") or "").strip()
+            if body:
+                self._append_lan_chat(sender_name, body, is_local=False)
             return
         if mtype == "HELLO":
             if getattr(self, "_lan_hello_received", False) and not msg.get("rematch"):
                 return
             self._lan_hello_received = True
+            peer_nick = str(msg.get("peer_name") or msg.get("host_name") or "").strip()[:18]
+            if peer_nick:
+                self._lan_peer_name = peer_nick
             host_color = msg.get("host_color", HUMAN_COLOR_WHITE)
             guest_color = HUMAN_COLOR_BLACK if host_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE
             tc = msg.get("time_control", "Untimed")
             init_fen = msg.get("initial_fen", STANDARD_START_FEN)
-            self._start_lan_board(guest_color, tc, init_fen)
+            replay = msg.get("replay_moves")
+            self._start_lan_board(guest_color, tc, init_fen, replay_moves=replay)
         elif mtype == "MOVE":
             uci = str(msg.get("uci", "") or "")
             if uci and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
@@ -1654,8 +1911,19 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 if isinstance(w_clk, (int, float)) and isinstance(b_clk, (int, float)):
                     self.white_clock = float(w_clk)
                     self.black_clock = float(b_clk)
-                    self._update_clock_display()
+                    self._refresh_clocks()
                 self._apply_remote_lan_move(uci)
+        elif mtype == "TAKEBACK_REQ" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+            peer_nick = self._lan_peer_name or "Opponent"
+            accepted = messagebox.askyesno("Takeback Request", f"{peer_nick} asks to undo the last move.\nAccept?")
+            if self.lan_session and self.lan_session.connected:
+                self.lan_session.send("TAKEBACK_ACC" if accepted else "TAKEBACK_DEC")
+            if accepted:
+                self._apply_lan_takeback()
+        elif mtype == "TAKEBACK_ACC" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+            self._apply_lan_takeback()
+        elif mtype == "TAKEBACK_DEC" and self.game_mode == MODE_LAN:
+            self.opening_label.config(text="Takeback declined by opponent.")
         elif mtype == "RESIGN" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
             side = msg.get("side", "BLACK")
             self._stop_clock()
@@ -1737,6 +2005,206 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         ):
             self.lan_session.send("REMATCH_REQ")
             self.mode_label.config(text="Wi-Fi/LAN: Rematch requested...")
+
+    def request_lan_takeback(self):
+        if (
+            self.game_mode == MODE_LAN
+            and self.lan_session
+            and self.lan_session.connected
+            and not self.engine_busy
+            and self.game_status not in GAME_OVER_STATUSES
+            and len(self.move_history) > 0
+        ):
+            self.lan_session.send("TAKEBACK_REQ")
+            self.opening_label.config(text="Takeback request sent...")
+
+    def _apply_lan_takeback(self):
+        if not self.move_history or self.engine_busy:
+            return
+        self.engine_busy = True
+        self._update_controls()
+        gen = self._game_generation
+
+        def _worker():
+            try:
+                with self.engine_lock:
+                    self._ensure_engine_alive(replay_state=True)
+                    self.engine.stdin.write("UNDO_MOVE\n")
+                    self.engine.stdin.flush()
+                    resp = self.engine.stdout.readline().strip()
+                    if resp not in ("UNDO_OK", "OK"):
+                        raise RuntimeError(f"Takeback failed ({resp})")
+                    board, moves, status, turn = get_position(self.engine)
+                    engine_eval = get_engine_evaluation(self.engine)
+                    ai_eval = self._compute_live_ai_eval(status, turn)
+
+                def _apply_ui():
+                    if gen != self._game_generation or self.closing:
+                        return
+                    self.engine_busy = False
+                    self.selected_square = None
+                    self.selected_moves = []
+                    if self.move_history:
+                        undone_mv = self.move_history.pop()
+                    else:
+                        undone_mv = ""
+                    if self.san_history:
+                        self.san_history.pop()
+                    if len(self.position_history) > 1:
+                        self.position_history.pop()
+                    if self.eval_history:
+                        self.eval_history.pop()
+                    snap = self.position_history[-1] if self.position_history else None
+                    if snap:
+                        self.captured_by_white = list(snap["captured_by_white"])
+                        self.captured_by_black = list(snap["captured_by_black"])
+                        self.last_move = snap["last_move"]
+                    else:
+                        self.last_move = None
+                    self.view_index = len(self.position_history) - 1
+                    self.board = [r[:] for r in board]
+                    self.legal_moves = moves
+                    self.game_status = status
+                    self.white_turn = (turn == "WHITE")
+                    self.update_move_history()
+                    self._refresh_captured_display()
+                    self.update_evaluation_panel(board, engine_eval=engine_eval, ai_eval=ai_eval)
+                    self._refresh_clocks()
+                    self._update_controls()
+                    self.opening_label.config(text=f"Takeback accepted ({undone_mv}).")
+                    self.draw_board()
+
+                if not self.closing:
+                    self.root.after(0, _apply_ui)
+            except Exception as exc:
+                if not self.closing:
+                    self.root.after(0, lambda err=str(exc): self._handle_move_error("Takeback Error", err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _append_lan_chat(self, sender, text, is_local=False):
+        self._lan_chat_log.append((sender, text, is_local))
+        if len(self._lan_chat_log) > 80:
+            self._lan_chat_log = self._lan_chat_log[-80:]
+        win = getattr(self, "_lan_chat_win", None)
+        if win is not None and win.winfo_exists():
+            self._render_lan_chat_box()
+        elif not is_local:
+            self._lan_unread_chat = getattr(self, "_lan_unread_chat", 0) + 1
+            self.opening_label.config(text=f"💬 {sender}: {text[:38]}")
+            self._update_controls()
+
+    def _render_lan_chat_box(self):
+        box = getattr(self, "_lan_chat_listbox", None)
+        if box is None or not box.winfo_exists():
+            return
+        box.delete(0, tk.END)
+        for sender, text, _ in self._lan_chat_log:
+            box.insert(tk.END, f"{sender}: {text}")
+        box.yview_moveto(1.0)
+
+    def open_lan_chat_dialog(self):
+        if self.game_mode != MODE_LAN or not self.lan_session or not self.lan_session.connected:
+            return
+        self._lan_unread_chat = 0
+        self._update_controls()
+        win = getattr(self, "_lan_chat_win", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            self._render_lan_chat_box()
+            return
+
+        t = self.theme
+        win = tk.Toplevel(self.root)
+        win.title(f"Match Chat — vs {self._lan_peer_name or 'Opponent'}")
+        win.configure(bg=t["sidebar"])
+        win.geometry("330x320")
+        win.transient(self.root)
+        self._lan_chat_win = win
+
+        tk.Label(
+            win,
+            text=f"💬 Chat with {self._lan_peer_name or 'Opponent'}",
+            font=("Segoe UI", 10, "bold"),
+            fg=t["accent_soft"],
+            bg=t["sidebar"],
+            padx=12,
+            pady=6,
+        ).pack(anchor="w")
+
+        box = tk.Listbox(
+            win,
+            font=("Segoe UI", 9),
+            bg=t["list_bg"],
+            fg=t["text"],
+            selectbackground=t["accent_blue"],
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=t["border"],
+        )
+        box.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        self._lan_chat_listbox = box
+        self._render_lan_chat_box()
+
+        def send_text(msg_text):
+            clean = str(msg_text or "").strip()
+            if not clean or not self.lan_session or not self.lan_session.connected:
+                return
+            self.lan_session.send("CHAT", from_name=self.player_name, text=clean)
+            self._append_lan_chat(self.player_name, clean, is_local=True)
+
+        rx_row = tk.Frame(win, bg=t["sidebar"])
+        rx_row.pack(fill="x", padx=12, pady=(0, 6))
+        for rx in ("👋 GLHF!", "👏 Nice!", "😅 Oops!", "🤝 GG!"):
+            tk.Button(
+                rx_row,
+                text=rx,
+                font=("Segoe UI", 8),
+                bg=t["btn_bg"],
+                fg=t["text"],
+                relief="flat",
+                bd=0,
+                padx=5,
+                pady=2,
+                cursor="hand2",
+                command=lambda r=rx: send_text(r),
+            ).pack(side="left", expand=True, fill="x", padx=2)
+
+        in_row = tk.Frame(win, bg=t["sidebar"])
+        in_row.pack(fill="x", padx=12, pady=(0, 10))
+        entry_var = tk.StringVar()
+        ent = tk.Entry(
+            in_row,
+            textvariable=entry_var,
+            font=("Segoe UI", 9),
+            bg=t["list_bg"],
+            fg=t["text"],
+            insertbackground=t["text"],
+            relief="flat",
+            bd=5,
+        )
+        ent.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        def on_send(_ev=None):
+            val = entry_var.get()
+            entry_var.set("")
+            send_text(val)
+
+        ent.bind("<Return>", on_send)
+        tk.Button(
+            in_row,
+            text="Send",
+            font=("Segoe UI", 9, "bold"),
+            bg=t["accent_blue"],
+            fg="#FFFFFF",
+            relief="flat",
+            bd=0,
+            padx=10,
+            pady=4,
+            cursor="hand2",
+            command=on_send,
+        ).pack(side="right")
+        ent.focus_set()
 
     def _apply_remote_lan_move(self, uci):
         self.engine_busy = True
@@ -2362,6 +2830,15 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 bottom_name += " (You)"
             else:
                 bottom_name += " (AI)"
+        elif self.game_mode == MODE_LAN:
+            my_nick = getattr(self, "player_name", "You") or "You"
+            peer_nick = getattr(self, "_lan_peer_name", "Opponent") or "Opponent"
+            if (self.human_color == HUMAN_COLOR_WHITE) == top_is_white:
+                top_name += f" ({my_nick})"
+                bottom_name += f" ({peer_nick})"
+            else:
+                top_name += f" ({peer_nick})"
+                bottom_name += f" ({my_nick})"
 
         top_val = self.white_time if top_is_white else self.black_time
         bottom_val = self.black_time if top_is_white else self.white_time
@@ -3739,22 +4216,34 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                     state="normal" if can_draw else "disabled"
                 )
 
-        can_hint = (
-            not self.engine_busy
-            and not self.animating
-            and bool(self.board)
-            and (
-                self.is_viewing_live()
-                or self.variation_mode
-                or (self.game_mode == MODE_AIVAI and self.aivai_paused)
+        lan_live = self.game_mode == MODE_LAN and bool(self.lan_session and self.lan_session.connected)
+        if lan_live:
+            unread = getattr(self, "_lan_unread_chat", 0)
+            chat_lbl = f"💬 Chat ({unread})" if unread > 0 else "💬 Chat"
+            self.hint_button.config(
+                text=chat_lbl,
+                command=self.open_lan_chat_dialog,
+                state="normal" if bool(self.board) else "disabled",
             )
-            and self.game_status not in GAME_OVER_STATUSES
-            and (self.game_mode != MODE_AIVAI or self.aivai_paused)
-            and self.game_mode != MODE_LAN
-        )
-        self.hint_button.config(
-            state="normal" if can_hint else "disabled"
-        )
+        else:
+            can_hint = (
+                not self.engine_busy
+                and not self.animating
+                and bool(self.board)
+                and (
+                    self.is_viewing_live()
+                    or self.variation_mode
+                    or (self.game_mode == MODE_AIVAI and self.aivai_paused)
+                )
+                and self.game_status not in GAME_OVER_STATUSES
+                and (self.game_mode != MODE_AIVAI or self.aivai_paused)
+                and self.game_mode != MODE_LAN
+            )
+            self.hint_button.config(
+                text="💡 Hint",
+                command=self.request_hint,
+                state="normal" if can_hint else "disabled"
+            )
 
         if self.variation_mode:
             can_back = not self.engine_busy and self.variation_view_idx > 0
@@ -3808,20 +4297,37 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 state="normal" if can_auto else "disabled",
             )
         if hasattr(self, "whatif_button"):
-            can_whatif = (
-                not self.engine_busy
-                and not self.review_busy
-                and not self.animating
-                and len(self.position_history) > 0
-                and self.game_mode not in (MODE_PUZZLE, MODE_LAN)
-                and (self.variation_mode or self.position_history[max(0, self.view_index)]["status"] not in GAME_OVER_STATUSES)
-            )
-            self.whatif_button.config(
-                text="🌿 Exit What-If" if self.variation_mode else "🌿 What-If",
-                bg=self.theme["accent_badge_bg"] if self.variation_mode else self.theme["btn_bg"],
-                fg=self.theme["accent_badge_fg"] if self.variation_mode else self.theme["text"],
-                state="normal" if can_whatif else "disabled",
-            )
+            if lan_live:
+                can_takeback = (
+                    not self.engine_busy
+                    and not self.animating
+                    and self.is_viewing_live()
+                    and self.game_status not in GAME_OVER_STATUSES
+                    and len(self.move_history) > 0
+                )
+                self.whatif_button.config(
+                    text="↩ Takeback",
+                    bg=self.theme["btn_bg"],
+                    fg=self.theme["text"],
+                    command=self.request_lan_takeback,
+                    state="normal" if can_takeback else "disabled",
+                )
+            else:
+                can_whatif = (
+                    not self.engine_busy
+                    and not self.review_busy
+                    and not self.animating
+                    and len(self.position_history) > 0
+                    and self.game_mode not in (MODE_PUZZLE, MODE_LAN)
+                    and (self.variation_mode or self.position_history[max(0, self.view_index)]["status"] not in GAME_OVER_STATUSES)
+                )
+                self.whatif_button.config(
+                    text="🌿 Exit What-If" if self.variation_mode else "🌿 What-If",
+                    bg=self.theme["accent_badge_bg"] if self.variation_mode else self.theme["btn_bg"],
+                    fg=self.theme["accent_badge_fg"] if self.variation_mode else self.theme["text"],
+                    command=self.toggle_variation_mode,
+                    state="normal" if can_whatif else "disabled",
+                )
         if self.game_mode == MODE_PUZZLE:
             self.play_from_here_button.config(
                 text="⏭ Next",
@@ -5423,7 +5929,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._cancel_animation()
         self._stop_autoplay()
         self._exit_variation_if_active()
-        self._close_lan_session()
+        if not (isinstance(selected_config, tuple) and selected_config[0] == MODE_LAN):
+            self._close_lan_session()
         self.aivai_paused = False
         self.aivai_stop_index = None
         self._game_saved = False

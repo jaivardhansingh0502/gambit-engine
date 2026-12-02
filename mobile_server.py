@@ -1,21 +1,22 @@
-"""Local mobile PWA server & lightweight Wi-Fi/Hotspot 1v1 room relay for Gambit Chess."""
+"""Cross-device PWA server & Wi-Fi / Online Room Relay for Gambit Chess."""
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import random
+import shutil
 import string
 import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from chess_utils import get_resource_path
+from chess_utils import STANDARD_START_FEN, get_resource_path
 from lan_net import get_local_ip_addresses
 
 
 class MobileRoomStore:
-    """Thread-safe in-memory store for 2-player Wi-Fi/Hotspot mobile rooms."""
+    """Thread-safe in-memory store for 2-player Wi-Fi, Hotspot & Online rooms."""
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -29,71 +30,156 @@ class MobileRoomStore:
                 return code
         return "".join(random.choice(chars) for _ in range(6))
 
-    def create_room(self, host_color="WHITE", fen=None):
+    def _prune_locked(self, now):
+        stale = [k for k, v in self._rooms.items() if now - v["updated"] > 14400]
+        for k in stale:
+            self._rooms.pop(k, None)
+
+    def create_room(
+        self,
+        host_color="WHITE",
+        fen=None,
+        host_name="Host",
+        time_control="Untimed",
+        chess960=False,
+    ):
         with self._lock:
             now = time.time()
-            # Prune rooms idle for > 4 hours
-            stale = [k for k, v in self._rooms.items() if now - v["updated"] > 14400]
-            for k in stale:
-                self._rooms.pop(k, None)
+            self._prune_locked(now)
 
-            color = host_color.upper() if host_color else "WHITE"
+            color = (host_color or "WHITE").upper()
             if color == "RANDOM":
                 color = random.choice(["WHITE", "BLACK"])
             guest_color = "BLACK" if color == "WHITE" else "WHITE"
+            init_fen = fen or STANDARD_START_FEN
             code = self._gen_code()
             self._rooms[code] = {
                 "code": code,
                 "hostColor": color,
                 "guestColor": guest_color,
-                "fen": fen,
+                "hostName": str(host_name or "Host")[:24],
+                "guestName": "",
+                "guestJoined": False,
+                "timeControl": str(time_control or "Untimed"),
+                "chess960": bool(chess960),
+                "initialFen": init_fen,
+                "fen": init_fen,
                 "moves": [],
+                "events": [],
                 "updated": now,
             }
             return {
                 "code": code,
                 "hostColor": color,
                 "guestColor": guest_color,
-                "fen": fen,
+                "hostName": self._rooms[code]["hostName"],
+                "timeControl": self._rooms[code]["timeControl"],
+                "chess960": self._rooms[code]["chess960"],
+                "initialFen": init_fen,
+                "fen": init_fen,
             }
 
-    def join_room(self, code):
+    def join_room(self, code, guest_name="Guest"):
         with self._lock:
             room = self._rooms.get((code or "").strip().upper())
             if not room:
                 return None
+            room["guestJoined"] = True
+            if guest_name:
+                room["guestName"] = str(guest_name)[:24]
             room["updated"] = time.time()
-            return {
-                "code": room["code"],
-                "hostColor": room["hostColor"],
-                "guestColor": room["guestColor"],
-                "fen": room["fen"],
-                "moves": list(room["moves"]),
-            }
+            return self._snapshot_locked(room)
 
-    def add_move(self, code, uci, fen="", san=""):
+    def list_rooms(self):
+        with self._lock:
+            now = time.time()
+            self._prune_locked(now)
+            out = []
+            for room in sorted(self._rooms.values(), key=lambda r: -r["updated"]):
+                out.append({
+                    "code": room["code"],
+                    "hostName": room["hostName"],
+                    "hostColor": room["hostColor"],
+                    "guestColor": room["guestColor"],
+                    "guestJoined": room["guestJoined"],
+                    "timeControl": room["timeControl"],
+                    "chess960": room["chess960"],
+                    "moveCount": len(room["moves"]),
+                })
+            return out
+
+    def add_move(self, code, uci, fen="", san="", w_clock=None, b_clock=None):
         with self._lock:
             room = self._rooms.get((code or "").strip().upper())
             if not room:
                 return None
-            room["moves"].append({"uci": uci, "fen": fen, "san": san})
+            entry = {"uci": uci, "fen": fen, "san": san}
+            if isinstance(w_clock, (int, float)) and isinstance(b_clock, (int, float)):
+                entry["wClock"] = float(w_clock)
+                entry["bClock"] = float(b_clock)
+            room["moves"].append(entry)
             if fen:
                 room["fen"] = fen
             room["updated"] = time.time()
             return len(room["moves"])
+
+    def add_event(self, code, sender, ev_type, payload=None):
+        with self._lock:
+            room = self._rooms.get((code or "").strip().upper())
+            if not room:
+                return None
+            now = time.time()
+            room["updated"] = now
+            extra = dict(payload or {})
+            if ev_type == "TAKEBACK_ACC" and room["moves"]:
+                room["moves"].pop()
+                if room["moves"]:
+                    room["fen"] = room["moves"][-1].get("fen") or room["initialFen"]
+                else:
+                    room["fen"] = room["initialFen"]
+            elif ev_type == "REMATCH_ACC":
+                room["hostColor"], room["guestColor"] = room["guestColor"], room["hostColor"]
+                new_fen = extra.get("initialFen") or room["initialFen"]
+                room["initialFen"] = new_fen
+                room["fen"] = new_fen
+                room["moves"] = []
+                extra["hostColor"] = room["hostColor"]
+                extra["guestColor"] = room["guestColor"]
+                extra["initialFen"] = new_fen
+                extra["timeControl"] = room["timeControl"]
+
+            seq = len(room["events"]) + 1
+            ev = {
+                "seq": seq,
+                "sender": str(sender or "HOST"),
+                "type": str(ev_type or ""),
+                **extra,
+            }
+            room["events"].append(ev)
+            return seq
+
+    def _snapshot_locked(self, room):
+        return {
+            "code": room["code"],
+            "hostColor": room["hostColor"],
+            "guestColor": room["guestColor"],
+            "hostName": room["hostName"],
+            "guestName": room["guestName"],
+            "guestJoined": room["guestJoined"],
+            "timeControl": room["timeControl"],
+            "chess960": room["chess960"],
+            "initialFen": room["initialFen"],
+            "fen": room["fen"],
+            "moves": list(room["moves"]),
+            "events": list(room["events"]),
+        }
 
     def get_state(self, code):
         with self._lock:
             room = self._rooms.get((code or "").strip().upper())
             if not room:
                 return None
-            return {
-                "code": room["code"],
-                "hostColor": room["hostColor"],
-                "guestColor": room["guestColor"],
-                "fen": room["fen"],
-                "moves": list(room["moves"]),
-            }
+            return self._snapshot_locked(room)
 
 
 def get_mobile_web_dir():
@@ -101,6 +187,17 @@ def get_mobile_web_dir():
     if os.path.isdir(local):
         return local
     return get_resource_path("mobile")
+
+
+def detect_tunnel_binary():
+    """Return ('cloudflared', path) or ('ssh', path) if available for internet sharing."""
+    cf = shutil.which("cloudflared")
+    if cf:
+        return ("cloudflared", cf)
+    ssh = shutil.which("ssh")
+    if ssh:
+        return ("ssh", ssh)
+    return (None, None)
 
 
 def make_handler(web_dir, store):
@@ -111,12 +208,23 @@ def make_handler(web_dir, store):
         def log_message(self, format, *args):
             return
 
+        def _send_cors_headers(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._send_cors_headers()
+            self.end_headers()
+
         def _send_json(self, code, payload):
             raw = json.dumps(payload).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(raw)
 
@@ -127,6 +235,12 @@ def make_handler(web_dir, store):
 
         def do_GET(self):
             parsed = urlparse(self.path)
+            if parsed.path == "/api/health":
+                self._send_json(200, {"ok": True, "app": "GambitChess"})
+                return
+            if parsed.path == "/api/room/list":
+                self._send_json(200, {"rooms": store.list_rooms()})
+                return
             if parsed.path == "/api/room/state":
                 qs = parse_qs(parsed.query)
                 code = (qs.get("code") or [""])[0]
@@ -149,10 +263,16 @@ def make_handler(web_dir, store):
                 return
 
             if parsed.path == "/api/room/create":
-                res = store.create_room(data.get("hostColor", "WHITE"), data.get("fen"))
+                res = store.create_room(
+                    host_color=data.get("hostColor", "WHITE"),
+                    fen=data.get("fen"),
+                    host_name=data.get("hostName", "Host"),
+                    time_control=data.get("timeControl", "Untimed"),
+                    chess960=bool(data.get("chess960", False)),
+                )
                 self._send_json(200, res)
             elif parsed.path == "/api/room/join":
-                res = store.join_room(data.get("code", ""))
+                res = store.join_room(data.get("code", ""), guest_name=data.get("guestName", "Guest"))
                 if not res:
                     self._send_json(404, {"error": "Room not found"})
                 else:
@@ -163,11 +283,24 @@ def make_handler(web_dir, store):
                     data.get("uci", ""),
                     data.get("fen", ""),
                     data.get("san", ""),
+                    w_clock=data.get("wClock"),
+                    b_clock=data.get("bClock"),
                 )
                 if cnt is None:
                     self._send_json(404, {"error": "Room not found"})
                 else:
                     self._send_json(200, {"ok": True, "count": cnt})
+            elif parsed.path == "/api/room/event":
+                seq = store.add_event(
+                    data.get("code", ""),
+                    data.get("sender", "HOST"),
+                    data.get("type", ""),
+                    payload={k: v for k, v in data.items() if k not in ("code", "sender", "type")},
+                )
+                if seq is None:
+                    self._send_json(404, {"error": "Room not found"})
+                else:
+                    self._send_json(200, {"ok": True, "seq": seq})
             else:
                 self._send_json(404, {"error": "Unknown endpoint"})
 
@@ -189,11 +322,12 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
     server, actual_port, _ = start_mobile_server(port=port)
     ips = get_local_ip_addresses()
-    print("=== Gambit Chess Mobile Server ===")
+    print("=== Gambit Chess Mobile & Cross-Play Server ===")
     print(f"Open on this PC:   http://127.0.0.1:{actual_port}")
     for ip in ips:
         print(f"Open on Mobile:    http://{ip}:{actual_port}")
     print("Tip: Connect phone & PC to the same Wi-Fi or Hotspot, open the URL above, and tap 'Add to Home Screen' / 'Install'.")
+    print("Cross-device Room Relay API is active on /api/room/*")
     print("Press Ctrl+C to stop.")
     try:
         while True:

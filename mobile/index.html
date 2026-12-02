@@ -156,15 +156,19 @@
         </div>
       </div>
 
-      <!-- Wi-Fi / Hotspot 1v1 Panel -->
+      <!-- Wi-Fi / Hotspot / Online 1v1 Panel -->
       <div id="panel-wifi" class="hidden">
         <div style="font-size:0.8rem;color:var(--muted);" id="wifiInfo">
-          Play 1v1 on two phones over the same Wi-Fi or mobile Hotspot (works when served via <code>mobile_server.py</code>).
+          Play 1v1 against Phone or Desktop (<code>GambitChess.exe</code>) on shared Wi-Fi, Hotspot, or a public Relay URL.
         </div>
         <div class="form-grid" style="margin-top:8px;">
           <div class="field">
-            <label>Room Code (4 chars)</label>
-            <input id="wifiRoomInput" maxlength="6" placeholder="e.g. ABCD" style="text-transform:uppercase;" />
+            <label>Your Name</label>
+            <input id="wifiPlayerName" maxlength="18" placeholder="Player" />
+          </div>
+          <div class="field">
+            <label>Relay URL (APK/Online)</label>
+            <input id="wifiServerUrl" placeholder="Auto (or http://192.168.1.5:8080)" />
           </div>
           <div class="field">
             <label>Host Plays As</label>
@@ -174,11 +178,52 @@
               <option value="RANDOM">Random</option>
             </select>
           </div>
+          <div class="field">
+            <label>Host Clock</label>
+            <select id="wifiHostClock">
+              <option value="Untimed">Untimed</option>
+              <option value="Bullet (1+0)">Bullet (1+0)</option>
+              <option value="Blitz (3+2)">Blitz (3+2)</option>
+              <option value="Blitz (5+3)">Blitz (5+3)</option>
+              <option value="Rapid (10+0)">Rapid (10+0)</option>
+            </select>
+          </div>
         </div>
         <div class="row-btns" style="margin-top:8px;">
           <button id="btnWifiHost" class="primary">🏠 Create Room</button>
-          <button id="btnWifiJoin" class="success">🔗 Join Room</button>
-          <button id="btnWifiLeave" class="danger">Disconnect</button>
+          <button id="btnWifiScanRooms">⟳ Scan Rooms</button>
+        </div>
+        <div id="wifiRoomsBox" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;"></div>
+        <div class="form-grid" style="margin-top:8px;">
+          <div class="field">
+            <label>Room Code</label>
+            <input id="wifiRoomInput" maxlength="6" placeholder="e.g. ABCD" style="text-transform:uppercase;" />
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <label>&nbsp;</label>
+            <div class="row-btns">
+              <button id="btnWifiJoin" class="success">🔗 Join</button>
+              <button id="btnWifiLeave" class="danger">Leave</button>
+            </div>
+          </div>
+        </div>
+        <div class="row-btns" style="margin-top:8px;">
+          <button id="btnWifiTakeback">↩ Takeback</button>
+          <button id="btnWifiRematch">🔄 Rematch</button>
+        </div>
+        <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+          <div style="font-size:0.74rem;color:var(--muted);font-weight:700;margin-bottom:4px;">💬 Match Chat & Reactions</div>
+          <div id="wifiChatLog" style="max-height:76px;overflow-y:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px;font-size:0.78rem;margin-bottom:6px;color:var(--muted);">No messages yet.</div>
+          <div class="row-btns" style="margin-bottom:6px;">
+            <button class="wifi-rx" data-rx="👋 GLHF!">👋 GLHF</button>
+            <button class="wifi-rx" data-rx="👏 Nice!">👏 Nice</button>
+            <button class="wifi-rx" data-rx="😅 Oops!">😅 Oops</button>
+            <button class="wifi-rx" data-rx="🤝 GG!">🤝 GG</button>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input id="wifiChatInput" placeholder="Message opponent..." style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:0.82rem;" />
+            <button id="btnWifiSendChat" class="primary">Send</button>
+          </div>
         </div>
       </div>
 

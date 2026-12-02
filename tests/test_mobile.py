@@ -2,9 +2,11 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import unittest
 import urllib.request
 
+from lan_net import HttpRoomSession, list_http_rooms
 from mobile_server import start_mobile_server
 
 
@@ -87,6 +89,56 @@ class MobileAppTests(unittest.TestCase):
             self.assertEqual(len(st["moves"]), 1)
             self.assertEqual(st["moves"][0]["uci"], "e2e4")
             self.assertEqual(st["fen"], "after-e4")
+
+            # Cross-Device HttpRoomSession roundtrip (Host -> List -> Join -> Move -> Chat -> Takeback -> Rematch)
+            host_events = []
+            guest_events = []
+            latencies = []
+            move_evt = threading.Event()
+            chat_evt = threading.Event()
+            rematch_evt = threading.Event()
+
+            def on_h_msg(m):
+                host_events.append(m)
+                if m.get("type") == "MOVE":
+                    move_evt.set()
+                elif m.get("type") == "REMATCH_ACC":
+                    rematch_evt.set()
+
+            def on_g_msg(m):
+                guest_events.append(m)
+                if m.get("type") == "CHAT":
+                    chat_evt.set()
+
+            h_sess = HttpRoomSession(on_message=on_h_msg, on_latency=lambda ms: latencies.append(ms))
+            g_sess = HttpRoomSession(on_message=on_g_msg)
+            try:
+                info = h_sess.start_host(base, host_color="WHITE", host_name="Alice", time_control="Blitz (3+2)")
+                rooms = list_http_rooms(base)
+                self.assertTrue(any(r["code"] == info["code"] and r["hostName"] == "Alice" for r in rooms))
+
+                g_sess.join(base, info["code"], guest_name="Bob")
+                self.assertEqual(guest_events[0]["type"], "HELLO")
+                self.assertEqual(guest_events[0]["peer_name"], "Alice")
+
+                g_sess.send("MOVE", uci="c2c4", w_clock=180.0, b_clock=178.5)
+                self.assertTrue(move_evt.wait(timeout=4.0))
+                self.assertEqual(host_events[-1]["uci"], "c2c4")
+
+                h_sess.send("CHAT", from_name="Alice", text="Good luck!")
+                self.assertTrue(chat_evt.wait(timeout=4.0))
+                self.assertTrue(any(ev.get("text") == "Good luck!" for ev in guest_events if ev.get("type") == "CHAT"))
+
+                h_sess.send("TAKEBACK_ACC")
+                st_after_tb = h_sess._poll_thread is not None
+                self.assertTrue(st_after_tb)
+
+                g_sess.send("REMATCH_ACC")
+                self.assertTrue(rematch_evt.wait(timeout=4.0))
+                self.assertTrue(any(ms >= 1 for ms in latencies))
+            finally:
+                g_sess.close()
+                h_sess.close()
         finally:
             server.shutdown()
             server.server_close()
@@ -156,6 +208,8 @@ console.log('JS_ENGINE_OK:' + allDrills.length);
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
         self.assertIn("JS_ENGINE_OK:36", proc.stdout)
+        syntax = subprocess.run([node_bin, "--check", os.path.join(MOBILE_DIR, "app.js")], capture_output=True, text=True, timeout=10)
+        self.assertEqual(syntax.returncode, 0, msg=syntax.stderr or syntax.stdout)
 
 
 if __name__ == "__main__":

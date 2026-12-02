@@ -7,6 +7,9 @@ import socket
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 if os.name == "nt":
     import ctypes
@@ -691,3 +694,240 @@ class SerialSession:
         self._read_fn = None
         self._write_fn = None
         self.peer_address = None
+
+
+def normalize_server_url(raw_url):
+    """Normalize a Wi-Fi / online room relay base URL cleanly."""
+    url = str(raw_url or "").strip().rstrip("/")
+    if not url:
+        return ""
+    if "://" not in url:
+        url = f"http://{url}"
+    return url
+
+
+def _http_json(url, method="GET", payload=None, timeout=5.0):
+    data = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def list_http_rooms(base_url, timeout=4.0):
+    """Fetch active Cross-Device / Online rooms from a mobile_server.py relay."""
+    base = normalize_server_url(base_url)
+    if not base:
+        return []
+    data = _http_json(f"{base}/api/room/list", method="GET", timeout=timeout)
+    rooms = data.get("rooms")
+    return list(rooms) if isinstance(rooms, list) else []
+
+
+class HttpRoomSession:
+    """HTTP room-relay peer session for Desktop <-> Mobile and Online Room Code 1v1."""
+
+    def __init__(self, on_message=None, on_connect=None, on_disconnect=None, on_latency=None):
+        self.on_message = on_message
+        self.on_connect = on_connect
+        self.on_disconnect = on_disconnect
+        self.on_latency = on_latency
+        self.is_host = False
+        self.base_url = ""
+        self.room_code = ""
+        self.peer_address = None
+        self.peer_name = "Opponent"
+        self.local_name = "Player"
+        self._role = "HOST"
+        self._closed = False
+        self._connected = False
+        self._poll_thread = None
+        self._seen_moves = 0
+        self._seen_events = 0
+        self._pending_local_moves = 0
+        self._send_lock = threading.Lock()
+
+    @property
+    def connected(self):
+        return self._connected and (not self._closed)
+
+    def start_host(
+        self,
+        base_url,
+        host_color="WHITE",
+        host_name="Host",
+        time_control="Untimed",
+        initial_fen=None,
+        chess960=False,
+    ):
+        self.close()
+        self._closed = False
+        self.is_host = True
+        self._role = "HOST"
+        self.local_name = str(host_name or "Host")[:24]
+        self.base_url = normalize_server_url(base_url)
+        res = _http_json(
+            f"{self.base_url}/api/room/create",
+            method="POST",
+            payload={
+                "hostColor": host_color,
+                "hostName": self.local_name,
+                "timeControl": time_control,
+                "chess960": bool(chess960),
+                "fen": initial_fen,
+            },
+        )
+        self.room_code = res["code"]
+        self._seen_moves = 0
+        self._seen_events = 0
+        self._pending_local_moves = 0
+        self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True)
+        self._poll_thread.start()
+        return res
+
+    def join(self, base_url, room_code, guest_name="Guest"):
+        self.close()
+        self._closed = False
+        self.is_host = False
+        self._role = "GUEST"
+        self.local_name = str(guest_name or "Guest")[:24]
+        self.base_url = normalize_server_url(base_url)
+        code = str(room_code or "").strip().upper()
+        res = _http_json(
+            f"{self.base_url}/api/room/join",
+            method="POST",
+            payload={"code": code, "guestName": self.local_name},
+        )
+        self.room_code = res["code"]
+        self.peer_name = res.get("hostName") or "Host"
+        self.peer_address = f"Room {self.room_code} ({self.peer_name})"
+        self._connected = True
+
+        moves = res.get("moves") or []
+        events = res.get("events") or []
+        self._seen_moves = len(moves)
+        self._seen_events = len(events)
+
+        if self.on_connect:
+            self.on_connect(self.peer_address)
+        if self.on_message:
+            self.on_message({
+                "type": "HELLO",
+                "host_color": res.get("hostColor", "WHITE"),
+                "peer_name": self.peer_name,
+                "time_control": res.get("timeControl", "Untimed"),
+                "initial_fen": res.get("initialFen") or res.get("fen"),
+                "chess960": bool(res.get("chess960", False)),
+                "replay_moves": [m.get("uci") for m in moves if m.get("uci")],
+            })
+
+        self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True)
+        self._poll_thread.start()
+        return res
+
+    def _poll_loop(self):
+        fail_streak = 0
+        q_code = urllib.parse.quote(self.room_code)
+        while not self._closed and self.room_code:
+            t0 = time.monotonic()
+            try:
+                st = _http_json(f"{self.base_url}/api/room/state?code={q_code}", method="GET", timeout=4.0)
+                fail_streak = 0
+                rtt_ms = max(1, int(round((time.monotonic() - t0) * 1000)))
+                if self.on_latency:
+                    self.on_latency(rtt_ms)
+            except Exception as exc:
+                fail_streak += 1
+                if fail_streak >= 8 and not self._closed:
+                    self._connected = False
+                    if self.on_disconnect:
+                        self.on_disconnect(f"Room relay unreachable ({exc})")
+                    break
+                time.sleep(0.8)
+                continue
+
+            if self.is_host and not self._connected and st.get("guestJoined"):
+                self.peer_name = st.get("guestName") or "Mobile/Peer"
+                self.peer_address = f"Room {self.room_code} ({self.peer_name})"
+                self._connected = True
+                if self.on_connect:
+                    self.on_connect(self.peer_address)
+
+            moves = st.get("moves") or []
+            if len(moves) > self._seen_moves:
+                for mv in moves[self._seen_moves:]:
+                    if self._pending_local_moves > 0:
+                        self._pending_local_moves -= 1
+                        continue
+                    uci = mv.get("uci")
+                    if uci and self.on_message:
+                        payload = {"type": "MOVE", "uci": uci}
+                        if "wClock" in mv and "bClock" in mv:
+                            payload["w_clock"] = mv["wClock"]
+                            payload["b_clock"] = mv["bClock"]
+                        self.on_message(payload)
+                self._seen_moves = len(moves)
+            elif len(moves) < self._seen_moves:
+                self._seen_moves = len(moves)
+
+            events = st.get("events") or []
+            if len(events) > self._seen_events:
+                for ev in events[self._seen_events:]:
+                    if ev.get("sender") == self._role:
+                        continue
+                    if ev.get("type") == "TAKEBACK_ACC" and self._seen_moves > 0:
+                        self._seen_moves = max(0, self._seen_moves - 1)
+                    if ev.get("type") == "REMATCH_ACC":
+                        self._seen_moves = 0
+                    if self.on_message:
+                        self.on_message(ev)
+                self._seen_events = len(events)
+
+            time.sleep(0.65)
+
+    def send(self, msg_type, **fields):
+        if self._closed or not self.room_code:
+            return False
+        if msg_type in ("HELLO", "HELLO_REQ", "PING", "PONG"):
+            return True
+        with self._send_lock:
+            try:
+                if msg_type == "MOVE":
+                    self._pending_local_moves += 1
+                    payload = {"code": self.room_code, "uci": fields.get("uci", "")}
+                    if "w_clock" in fields and "b_clock" in fields:
+                        payload["wClock"] = fields["w_clock"]
+                        payload["bClock"] = fields["b_clock"]
+                    _http_json(f"{self.base_url}/api/room/move", method="POST", payload=payload)
+                    return True
+
+                if msg_type == "TAKEBACK_ACC" and self._seen_moves > 0:
+                    self._seen_moves = max(0, self._seen_moves - 1)
+                if msg_type == "REMATCH_ACC":
+                    self._seen_moves = 0
+
+                payload = {
+                    "code": self.room_code,
+                    "sender": self._role,
+                    "type": msg_type,
+                    **fields,
+                }
+                _http_json(f"{self.base_url}/api/room/event", method="POST", payload=payload)
+                return True
+            except Exception:
+                if msg_type == "MOVE" and self._pending_local_moves > 0:
+                    self._pending_local_moves -= 1
+                return False
+
+    def close(self):
+        self._closed = True
+        self._connected = False
+        self.room_code = ""
+        self.peer_address = None
+        thr = self._poll_thread
+        self._poll_thread = None
+        if thr is not None and thr.is_alive() and thr is not threading.current_thread():
+            thr.join(timeout=0.5)

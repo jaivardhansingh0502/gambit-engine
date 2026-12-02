@@ -112,6 +112,8 @@ DEFAULT_USER_SETTINGS = {
     "external_uci_path": "",
     "external_uci_name": "",
     "use_external_uci": False,
+    "player_name": "",
+    "relay_server_url": "",
 }
 
 OPENING_LINES = [

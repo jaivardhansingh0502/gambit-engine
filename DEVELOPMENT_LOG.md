@@ -615,6 +615,25 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `1280x680` UI fit probe: `LAYOUT_FIT: 386 mode_overlap: False title_overlap: False wifi_btn_w: 83`.
 - `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 23.519s)**.
 
+---
+
+## Milestone 27: Wi-Fi Match Chat, Takeback, Ping & Cross-Device (PC ↔ Phone / Online Room) 1v1
+
+### Implemented Features
+1. **In-Game Chat, Takeback, Nicknames & Ping (`ms`) (`ui.py`, `ui_dialogs.py`, `chess_utils.py`, `lan_net.py`):**
+   - Persisted `player_name` & `relay_server_url` in `settings.json`; clock labels & `mode_label` show player vs opponent names plus live latency (`ms`) via `PING`/`PONG` and HTTP polling RTT.
+   - During live `MODE_LAN` matches, `hint_button` switches to `💬 Chat` (opening a live chat + quick-reactions window: `👋 GLHF!`, `👏 Nice!`, `😅 Oops!`, `🤝 GG!`) and `whatif_button` switches to `↩ Takeback` (`TAKEBACK_REQ` -> opponent confirm -> engine `UNDO_MOVE`).
+   - Host time control selector (`TIME_CONTROLS`) and player name input added directly inside `open_lan_dialog()`.
+2. **Cross-Device (`Desktop ↔ Phone`) & Online Room Code Sync (`mobile_server.py`, `lan_net.py`, `mobile/`):**
+   - Added CORS support, `/api/health`, `/api/room/list`, and `/api/room/event` (`CHAT`, `RESIGN`, `DRAW_OFFER`, `DRAW_RESPONSE`, `TAKEBACK_REQ`, `TAKEBACK_ACC`, `REMATCH_REQ`, `REMATCH_ACC`) to `MobileRoomStore` and `GambitMobileHandler` in `mobile_server.py`.
+   - Implemented `HttpRoomSession` & `list_http_rooms()` in `lan_net.py` so `GambitChess.exe` can host or join rooms over local Wi-Fi/Hotspot or public tunnel URLs (`ssh -R` / `https://`) seamlessly against Android APK / iPhone Safari / another Desktop.
+   - Upgraded `mobile/index.html` + `mobile/app.js` + `mobile/sw.js` (`v2`) with Player Name, Relay URL setting (for standalone APK/online), Live Room Scanner, Takeback, Rematch, Resign/Draw sync, Ping (`ms`), and Mini Chat + Quick Reactions.
+
+### Verification
+- `python -m py_compile chess_utils.py lan_net.py mobile_server.py ui.py ui_dialogs.py tests/test_mobile.py` & `node --check mobile/app.js` — Passed.
+- `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 25.600s)**, including `HttpRoomSession` end-to-end Move/Chat/Takeback/Rematch/Latency tests and Node.js JS syntax + 36-drill checks.
+
+
 
 
 
