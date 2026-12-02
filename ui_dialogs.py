@@ -22,6 +22,7 @@ from lan_net import (
     discover_lan_hosts,
     get_local_ip_addresses,
     is_link_local_ip,
+    is_private_wifi_ip,
     list_serial_ports,
     parse_lan_address,
 )
@@ -416,12 +417,15 @@ class UIDialogsMixin:
         self._stop_clock()
         ips = get_local_ip_addresses()
         cable_ips = [ip for ip in ips if is_link_local_ip(ip)]
-        lan_ips = [ip for ip in ips if not is_link_local_ip(ip)]
+        wifi_ips = [ip for ip in ips if is_private_wifi_ip(ip)]
+        other_ips = [ip for ip in ips if not is_link_local_ip(ip) and not is_private_wifi_ip(ip)]
         ip_summary = []
+        if wifi_ips:
+            ip_summary.append(f"📶 Wi-Fi/Hotspot: {', '.join(wifi_ips[:2])}")
         if cable_ips:
             ip_summary.append(f"⚡ USB4/TB Cable: {cable_ips[0]}")
-        if lan_ips:
-            ip_summary.append(f"LAN: {lan_ips[0]}")
+        if not ip_summary and other_ips:
+            ip_summary.append(f"IP: {other_ips[0]}")
         if not ip_summary:
             ip_summary.append("127.0.0.1")
 
@@ -430,22 +434,22 @@ class UIDialogsMixin:
 
         try:
             dialog = tk.Toplevel(self.root)
-            dialog.title("Direct Cable (USB-C / Thunderbolt) & LAN 1v1")
+            dialog.title("Wi-Fi / Hotspot & Direct Cable 1v1")
             dialog.resizable(False, False)
             dialog.configure(bg=t["sidebar"])
             dialog.transient(self.root)
             dialog.grab_set()
 
             tk.Label(
-                dialog, text="🔌 Direct Cable / LAN 1v1", font=("Segoe UI", 13, "bold"),
+                dialog, text="📶 Wi-Fi / Hotspot & Cable 1v1", font=("Segoe UI", 13, "bold"),
                 fg=t["text"], bg=t["sidebar"], padx=20
             ).pack(pady=(12, 2))
 
             tk.Label(
                 dialog,
                 text=(
-                    "USB4/Thunderbolt Type-C cables link two laptops automatically (Scan below).\n"
-                    "Standard USB-C ports require a USB-C Serial/UART bridge (COM), USB-C Ethernet, or Hotspot."
+                    "Connect both laptops to the same Wi-Fi, Phone Hotspot, or USB4/Thunderbolt cable.\n"
+                    "If Windows Firewall blocks auto-scan on a Hotspot, type Host IP:Port directly."
                 ),
                 font=("Segoe UI", 8), fg=t["muted"], bg=t["sidebar"], justify="center", padx=18
             ).pack(pady=(0, 8))
@@ -453,10 +457,28 @@ class UIDialogsMixin:
             # Host panel
             host_card = tk.Frame(dialog, bg=t["card"], highlightthickness=1, highlightbackground=t["border"], padx=14, pady=8)
             host_card.pack(fill="x", padx=20, pady=(0, 8))
+            host_hdr = tk.Frame(host_card, bg=t["card"])
+            host_hdr.pack(fill="x")
             tk.Label(
-                host_card, text="Host Game (TCP / USB4-Thunderbolt / LAN)", font=("Segoe UI", 10, "bold"),
+                host_hdr, text="Host Game (Wi-Fi / Hotspot / LAN / Cable)", font=("Segoe UI", 10, "bold"),
                 fg=t["accent_soft"], bg=t["card"]
-            ).pack(anchor="w")
+            ).pack(side="left")
+
+            port_var = tk.StringVar(value=str(DEFAULT_LAN_PORT))
+
+            def copy_host_addr():
+                primary_ip = (wifi_ips[0] if wifi_ips else (cable_ips[0] if cable_ips else "127.0.0.1"))
+                addr_txt = f"{primary_ip}:{port_var.get().strip() or DEFAULT_LAN_PORT}"
+                self.root.clipboard_clear()
+                self.root.clipboard_append(addr_txt)
+                self.mode_label.config(text=f"Copied Host Address: {addr_txt}")
+
+            tk.Button(
+                host_hdr, text="📋 Copy IP:Port", font=("Segoe UI", 8, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=7, pady=2,
+                cursor="hand2", command=copy_host_addr
+            ).pack(side="right")
+
             tk.Label(
                 host_card, text="   ·   ".join(ip_summary), font=("Consolas", 9),
                 fg=t["muted"], bg=t["card"]
@@ -465,7 +487,6 @@ class UIDialogsMixin:
             h_row = tk.Frame(host_card, bg=t["card"])
             h_row.pack(fill="x")
             tk.Label(h_row, text="Port:", font=("Segoe UI", 9), fg=t["text"], bg=t["card"]).pack(side="left")
-            port_var = tk.StringVar(value=str(DEFAULT_LAN_PORT))
             tk.Entry(h_row, textvariable=port_var, width=7, font=("Consolas", 9), bg=t["list_bg"], fg=t["text"], relief="flat", bd=4).pack(side="left", padx=(6, 10))
             host_side_var = tk.StringVar(value="White")
             tk.OptionMenu(h_row, host_side_var, "White", "Black", "Random").pack(side="left", padx=(0, 6))
@@ -513,7 +534,7 @@ class UIDialogsMixin:
             peer_list.pack(fill="x", pady=(6, 6))
             peer_list.insert(tk.END, "  Scanning cable / LAN for Gambit hosts...")
 
-            default_connect = f"{(cable_ips[0] if cable_ips else '127.0.0.1')}:{DEFAULT_LAN_PORT}"
+            default_connect = f"{(wifi_ips[0] if wifi_ips else (cable_ips[0] if cable_ips else '127.0.0.1'))}:{DEFAULT_LAN_PORT}"
             addr_var = tk.StringVar(value=default_connect)
 
             def on_select_peer(_evt=None):
@@ -528,7 +549,7 @@ class UIDialogsMixin:
                 if not dialog.winfo_exists():
                     return
                 peer_list.delete(0, tk.END)
-                peer_list.insert(tk.END, "  Scanning cable / LAN...")
+                peer_list.insert(tk.END, "  Scanning Wi-Fi / Hotspot / Cable...")
 
                 def _worker():
                     peers = discover_lan_hosts(timeout=0.9)
@@ -540,11 +561,12 @@ class UIDialogsMixin:
                         discovered_peers.extend(peers)
                         peer_list.delete(0, tk.END)
                         if not peers:
-                            peer_list.insert(tk.END, "  No host auto-discovered yet — type IP below or retry Scan.")
+                            peer_list.insert(tk.END, "  No host auto-discovered yet — type IP:Port below or retry Scan.")
                         else:
                             for idx, peer in enumerate(peers):
-                                tag = "⚡ Cable" if peer["link_local"] else "🌐 LAN"
-                                peer_list.insert(tk.END, f" {tag} | {peer['host_name']} ({peer['ip']}:{peer['port']})")
+                                tag = "⚡ Cable" if peer["link_local"] else "📶 Wi-Fi"
+                                mode_tag = " [960]" if peer.get("chess960") else ""
+                                peer_list.insert(tk.END, f" {tag}{mode_tag} | {peer['host_name']} ({peer['ip']}:{peer['port']})")
                             addr_var.set(f"{peers[0]['ip']}:{peers[0]['port']}")
 
                     dialog.after(0, _apply)
@@ -552,7 +574,7 @@ class UIDialogsMixin:
                 threading.Thread(target=_worker, daemon=True).start()
 
             tk.Button(
-                j_hdr, text="🔍 Scan Cable / LAN", font=("Segoe UI", 8, "bold"),
+                j_hdr, text="🔍 Scan Wi-Fi / Cable", font=("Segoe UI", 8, "bold"),
                 bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=8, pady=2,
                 cursor="hand2", command=run_scan
             ).pack(side="right")

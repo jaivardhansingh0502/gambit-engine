@@ -23,8 +23,27 @@ DISCOVERY_PORT = 47292
 DISCOVERY_PROBE = b"GAMBIT_DISCOVER_V1"
 
 
+def is_link_local_ip(ip):
+    """Return True if IPv4 address is APIPA/link-local (169.254.x.x, typical of USB4/Thunderbolt P2P)."""
+    return str(ip or "").startswith("169.254.")
+
+
+def is_private_wifi_ip(ip):
+    """Return True if IPv4 is a typical Wi-Fi / LAN / Mobile Hotspot address (192.168.*, 10.*, 172.16-31.*)."""
+    s = str(ip or "")
+    if s.startswith("192.168.") or s.startswith("10."):
+        return True
+    if s.startswith("172."):
+        try:
+            second = int(s.split(".")[1])
+            return 16 <= second <= 31
+        except (IndexError, ValueError):
+            return False
+    return False
+
+
 def get_local_ip_addresses():
-    """Return likely IPv4 addresses (Wi-Fi/LAN and USB4/Thunderbolt 169.254.x.x)."""
+    """Return likely IPv4 addresses sorted with primary Wi-Fi/Hotspot IPs first, then link-local."""
     ips = []
 
     def _add(ip):
@@ -54,13 +73,20 @@ def get_local_ip_addresses():
         pass
 
     if not ips:
-        ips.append("127.0.0.1")
-    return ips
+        return ["127.0.0.1"]
 
+    def _rank(ip):
+        if ip.startswith("192.168."):
+            return (0, ips.index(ip))
+        if ip.startswith("10."):
+            return (1, ips.index(ip))
+        if is_private_wifi_ip(ip):
+            return (2, ips.index(ip))
+        if is_link_local_ip(ip):
+            return (3, ips.index(ip))
+        return (4, ips.index(ip))
 
-def is_link_local_ip(ip):
-    """Return True if IPv4 address is APIPA/link-local (169.254.x.x, typical of USB4/Thunderbolt P2P)."""
-    return str(ip or "").startswith("169.254.")
+    return sorted(ips, key=_rank)
 
 
 def _broadcast_targets():
@@ -73,44 +99,79 @@ def _broadcast_targets():
 
 
 def discover_lan_hosts(timeout=1.1, discovery_port=DISCOVERY_PORT):
-    """Broadcast UDP discovery packets to find hosting Gambit peers on USB4/Thunderbolt or LAN."""
+    """Broadcast UDP discovery probes across default and per-adapter Wi-Fi/Hotspot/Cable interfaces."""
     found = {}
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sockets = []
+    main_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sockets.append(main_sock)
+
     try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.settimeout(0.18)
-        for target in _broadcast_targets() + ["127.0.0.1"]:
+        main_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        main_sock.setblocking(False)
+        targets = _broadcast_targets() + ["127.0.0.1"]
+
+        # Also bind per-interface sender sockets so Hotspot/Wi-Fi adapters emit probes even if VPN/Ethernet is primary
+        for local_ip in get_local_ip_addresses():
+            if local_ip == "127.0.0.1":
+                continue
             try:
-                sock.sendto(DISCOVERY_PROBE, (target, int(discovery_port)))
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                s.bind((local_ip, 0))
+                s.setblocking(False)
+                sockets.append(s)
             except OSError:
                 pass
 
+        for s in sockets:
+            for target in targets:
+                try:
+                    s.sendto(DISCOVERY_PROBE, (target, int(discovery_port)))
+                except OSError:
+                    pass
+
         deadline = time.monotonic() + float(timeout)
         while time.monotonic() < deadline:
+            remaining = max(0.02, deadline - time.monotonic())
             try:
-                data, addr = sock.recvfrom(2048)
-            except socket.timeout:
-                continue
-            except OSError:
-                break
-            try:
-                info = json.loads(data.decode("utf-8", errors="replace"))
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(info, dict) or info.get("app") != "GambitChess":
-                continue
-            tcp_port = int(info.get("port", DEFAULT_LAN_PORT))
-            sender_ip = addr[0]
-            key = (sender_ip, tcp_port)
-            found[key] = {
-                "host_name": str(info.get("host") or sender_ip),
-                "ip": sender_ip,
-                "port": tcp_port,
-                "link_local": is_link_local_ip(sender_ip),
-                "chess960": bool(info.get("chess960", False)),
-            }
+                if os.name == "nt":
+                    # Wait gently then drain non-blocking sockets
+                    import select as _sel
+                    readable, _, _ = _sel.select(sockets, [], [], min(0.15, remaining))
+                else:
+                    readable, _, _ = select.select(sockets, [], [], min(0.15, remaining))
+            except Exception:
+                readable = sockets
+
+            for s in readable:
+                while True:
+                    try:
+                        data, addr = s.recvfrom(2048)
+                    except (BlockingIOError, OSError):
+                        break
+                    try:
+                        info = json.loads(data.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(info, dict) or info.get("app") != "GambitChess":
+                        continue
+                    tcp_port = int(info.get("port", DEFAULT_LAN_PORT))
+                    sender_ip = addr[0]
+                    key = (sender_ip, tcp_port)
+                    found[key] = {
+                        "host_name": str(info.get("host") or sender_ip),
+                        "ip": sender_ip,
+                        "port": tcp_port,
+                        "link_local": is_link_local_ip(sender_ip),
+                        "chess960": bool(info.get("chess960", False)),
+                    }
     finally:
-        sock.close()
+        for s in sockets:
+            try:
+                s.close()
+            except OSError:
+                pass
+
     return sorted(
         found.values(),
         key=lambda item: (not item["link_local"], item["host_name"], item["ip"]),

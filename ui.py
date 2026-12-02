@@ -55,7 +55,7 @@ from evaluation import (
     evaluate_board,
     format_evaluation_summary,
 )
-from lan_net import DEFAULT_LAN_PORT, LANSession, SerialSession
+from lan_net import DEFAULT_LAN_PORT, LANSession, SerialSession, get_local_ip_addresses
 from puzzles import PUZZLES
 from themes import (
     AI_DIFFICULTY_DEPTHS,
@@ -477,21 +477,41 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.theme_menu.add_separator()
         self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
-        self.theme_menu.add_command(label="🌐 LAN Multiplayer...", command=self.open_lan_dialog)
+        self.theme_menu.add_command(label="📶 Wi-Fi / LAN / Cable 1v1...", command=self.open_lan_dialog)
         self.theme_menu.add_command(label="🤖 External UCI Engine...", command=self.open_uci_engine_dialog)
         self.theme_menu.add_command(label="ℹ About & Check Updates...", command=self.show_about_and_updates)
         self.theme_button.config(menu=self.theme_menu)
         self.theme_button.pack(side="right", padx=(0, 0))
 
+        self.mode_row = tk.Frame(self.header_frame, bg=THEME["sidebar"])
+        self.mode_row.pack(fill="x", pady=(1, 5))
+
         self.mode_label = tk.Label(
-            self.header_frame,
+            self.mode_row,
             text=f"Mode: {GAME_MODE_LABELS[self.game_mode]}",
             font=("Segoe UI", 9, "bold"),
             fg=THEME["accent_soft"],
             bg=THEME["sidebar"],
             anchor="w"
         )
-        self.mode_label.pack(fill="x", pady=(1, 5))
+        self.mode_label.pack(side="left", fill="x", expand=True)
+
+        self.wifi_lan_btn = tk.Button(
+            self.mode_row,
+            text="📶 Wi-Fi 1v1",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
+            fg=THEME["text"],
+            activebackground=THEME["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            padx=7,
+            pady=2,
+            cursor="hand2",
+            command=self.open_lan_dialog
+        )
+        self.wifi_lan_btn.pack(side="right", padx=(4, 0))
 
         self.mode_switch_frame = tk.Frame(self.header_frame, bg=THEME["sidebar"])
         self.mode_switch_frame.pack(fill="x")
@@ -1481,13 +1501,17 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
         self.lan_session = sess
         self._lan_waiting_port = bound
-        self.mode_label.config(text=f"Cable/LAN: Waiting on port {bound}...")
+        self._lan_hello_received = False
+        host_ips = get_local_ip_addresses()
+        host_hint = host_ips[0] if host_ips else "127.0.0.1"
+        self.mode_label.config(text=f"Wi-Fi/LAN: Share {host_hint}:{bound} (waiting...)")
 
     def join_lan_game(self, host, port=DEFAULT_LAN_PORT):
         if self.engine_busy:
             return
         self._close_lan_session()
         self._lan_host_meta = None
+        self._lan_hello_received = False
 
         on_conn, on_msg, on_disc = self._make_lan_callbacks(
             False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False
@@ -1505,6 +1529,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         if self.engine_busy:
             return
         self._close_lan_session()
+        self._lan_hello_received = False
         chosen_color = self._resolve_host_color(host_side)
         init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
         self._lan_host_meta = {
@@ -1529,6 +1554,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             return
         self._close_lan_session()
         self._lan_host_meta = None
+        self._lan_hello_received = False
         on_conn, on_msg, on_disc = self._make_lan_callbacks(
             False, HUMAN_COLOR_BLACK, self.time_control_name, STANDARD_START_FEN, False
         )
@@ -1545,6 +1571,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self._lan_connected = True
         self._lan_waiting_port = None
         if is_host:
+            self._lan_hello_received = True
             if self.lan_session:
                 self.lan_session.send(
                     "HELLO",
@@ -1555,8 +1582,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 )
             self._start_lan_board(local_color, time_control, initial_fen)
         else:
-            self.mode_label.config(text=f"Cable/LAN: Connected ({peer_addr}), syncing...")
-            if isinstance(self.lan_session, SerialSession):
+            self.mode_label.config(text=f"Wi-Fi/LAN: Connected ({peer_addr}), syncing...")
+            if self.lan_session and not getattr(self, "_lan_hello_received", False):
                 self.lan_session.send("HELLO_REQ")
 
     def _start_lan_board(self, local_color, time_control, initial_fen):
@@ -1611,6 +1638,9 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 self.lan_session.send("HELLO", **meta)
             return
         if mtype == "HELLO":
+            if getattr(self, "_lan_hello_received", False) and not msg.get("rematch"):
+                return
+            self._lan_hello_received = True
             host_color = msg.get("host_color", HUMAN_COLOR_WHITE)
             guest_color = HUMAN_COLOR_BLACK if host_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE
             tc = msg.get("time_control", "Untimed")
@@ -1619,6 +1649,12 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         elif mtype == "MOVE":
             uci = str(msg.get("uci", "") or "")
             if uci and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
+                w_clk = msg.get("w_clock")
+                b_clk = msg.get("b_clock")
+                if isinstance(w_clk, (int, float)) and isinstance(b_clk, (int, float)):
+                    self.white_clock = float(w_clk)
+                    self.black_clock = float(b_clk)
+                    self._update_clock_display()
                 self._apply_remote_lan_move(uci)
         elif mtype == "RESIGN" and self.game_mode == MODE_LAN and self.game_status not in GAME_OVER_STATUSES:
             side = msg.get("side", "BLACK")
@@ -1654,6 +1690,53 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             play_sound("gameover", self.sound_enabled)
             self._update_controls()
             self.draw_board()
+        elif mtype == "REMATCH_REQ" and self.game_mode == MODE_LAN:
+            accepted = messagebox.askyesno("Wi-Fi / LAN Rematch", "Opponent wants a rematch (swapped colors).\nAccept?")
+            if accepted and self.lan_session and self.lan_session.connected:
+                new_local = HUMAN_COLOR_BLACK if self.human_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE
+                meta = getattr(self, "_lan_host_meta", None) or {}
+                chess960 = bool(meta.get("chess960", False))
+                init_fen = generate_chess960_fen() if chess960 else STANDARD_START_FEN
+                tc = self.time_control_name
+                if self.lan_session.is_host:
+                    self._lan_host_meta = {
+                        "host_color": new_local,
+                        "time_control": tc,
+                        "initial_fen": init_fen,
+                        "chess960": chess960,
+                    }
+                self.lan_session.send(
+                    "REMATCH_ACC",
+                    peer_color=HUMAN_COLOR_BLACK if new_local == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE,
+                    time_control=tc,
+                    initial_fen=init_fen,
+                )
+                self._start_lan_board(new_local, tc, init_fen)
+        elif mtype == "REMATCH_ACC" and self.game_mode == MODE_LAN:
+            new_local = msg.get("peer_color") or (
+                HUMAN_COLOR_BLACK if self.human_color == HUMAN_COLOR_WHITE else HUMAN_COLOR_WHITE
+            )
+            tc = msg.get("time_control", self.time_control_name)
+            init_fen = msg.get("initial_fen", STANDARD_START_FEN)
+            if self.lan_session and self.lan_session.is_host:
+                meta = getattr(self, "_lan_host_meta", None) or {}
+                self._lan_host_meta = {
+                    "host_color": new_local,
+                    "time_control": tc,
+                    "initial_fen": init_fen,
+                    "chess960": bool(meta.get("chess960", False)),
+                }
+            self._start_lan_board(new_local, tc, init_fen)
+
+    def request_lan_rematch(self):
+        if (
+            self.game_mode == MODE_LAN
+            and self.lan_session
+            and self.lan_session.connected
+            and self.game_status in GAME_OVER_STATUSES
+        ):
+            self.lan_session.send("REMATCH_REQ")
+            self.mode_label.config(text="Wi-Fi/LAN: Rematch requested...")
 
     def _apply_remote_lan_move(self, uci):
         self.engine_busy = True
@@ -2380,6 +2463,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         for frame in (
             self.header_frame,
             self.title_row,
+            self.mode_row,
             self.mode_switch_frame,
             self.action_frame,
             self.review_frame,
@@ -2435,6 +2519,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self.mobile_button,
             self.sound_button,
             self.theme_button,
+            self.wifi_lan_btn,
             self.back_button,
             self.forward_button,
             self.live_button,
@@ -3454,7 +3539,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
             tk.Button(
                 extra_row,
-                text="🌐 LAN 1v1...",
+                text="📶 Wi-Fi / LAN 1v1...",
                 font=("Segoe UI", 9, "bold"),
                 bg=THEME["btn_bg"],
                 fg=THEME["accent_soft"],
@@ -3628,14 +3713,31 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 state="normal" if can_resign else "disabled"
             )
             can_draw = can_resign and (self.game_mode in (MODE_PVP, MODE_LAN))
-            self.draw_button.config(
-                text="½ Draw",
-                bg=self.theme["btn_bg"],
-                fg=self.theme["text"],
-                activebackground=self.theme["btn_active"],
-                command=self.offer_draw,
-                state="normal" if can_draw else "disabled"
+            can_rematch = (
+                not self.engine_busy
+                and not self.animating
+                and self.game_mode == MODE_LAN
+                and self.game_status in GAME_OVER_STATUSES
+                and bool(self.lan_session and self.lan_session.connected)
             )
+            if can_rematch:
+                self.draw_button.config(
+                    text="🔄 Rematch",
+                    bg=self.theme["accent_badge_bg"],
+                    fg=self.theme["accent_badge_fg"],
+                    activebackground=self.theme["accent_blue"],
+                    command=self.request_lan_rematch,
+                    state="normal",
+                )
+            else:
+                self.draw_button.config(
+                    text="½ Draw",
+                    bg=self.theme["btn_bg"],
+                    fg=self.theme["text"],
+                    activebackground=self.theme["btn_active"],
+                    command=self.offer_draw,
+                    state="normal" if can_draw else "disabled"
+                )
 
         can_hint = (
             not self.engine_busy
@@ -4379,7 +4481,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             anim_pair = (move[:2], move[2:4]) if (animate and len(move) >= 4) else None
 
             if self.game_mode == MODE_LAN and self.lan_session and self.lan_session.connected:
-                self.lan_session.send("MOVE", uci=move)
+                move_payload = {"uci": move}
+                if self.white_clock is not None and self.black_clock is not None:
+                    move_payload["w_clock"] = round(self.white_clock, 2)
+                    move_payload["b_clock"] = round(self.black_clock, 2)
+                self.lan_session.send("MOVE", **move_payload)
 
             if not self.closing:
                 self.root.after(

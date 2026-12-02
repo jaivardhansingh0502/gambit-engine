@@ -43,6 +43,7 @@ from lan_net import (
     discover_lan_hosts,
     get_local_ip_addresses,
     is_link_local_ip,
+    is_private_wifi_ip,
     list_serial_ports,
     parse_lan_address,
 )
@@ -372,9 +373,14 @@ class ChessUtilsTests(unittest.TestCase):
             cli.close()
             srv.close()
 
-        # 5. Link-local USB4/Thunderbolt IP detection, serial enumeration & pipe SerialSession JSON exchange
+        # 5. Wi-Fi/Hotspot & Link-local IP detection, serial enumeration & pipe SerialSession JSON exchange
         self.assertTrue(is_link_local_ip("169.254.18.42"))
         self.assertFalse(is_link_local_ip("192.168.1.5"))
+        self.assertTrue(is_private_wifi_ip("192.168.43.10"))
+        self.assertTrue(is_private_wifi_ip("10.0.0.5"))
+        self.assertTrue(is_private_wifi_ip("172.20.10.3"))
+        self.assertFalse(is_private_wifi_ip("172.32.0.1"))
+        self.assertFalse(is_private_wifi_ip("169.254.18.42"))
         self.assertIsInstance(list_serial_ports(), list)
 
         r_a, w_b = os.pipe()

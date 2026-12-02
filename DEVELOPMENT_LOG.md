@@ -598,6 +598,24 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile mobile_server.py build_app.py ui.py ui_dialogs.py tests/test_mobile.py` — Passed.
 - `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 20.072s)**, including Node.js engine/36-puzzle legal-sequence checks and `mobile_server.py` HTTP + room relay integration tests.
 
+---
+
+## Milestone 26: Laptop-to-Laptop Wi-Fi / Mobile Hotspot PvP Polish
+
+### Implemented Features
+1. **Multi-Adapter Wi-Fi & Hotspot Auto-Discovery (`lan_net.py`):**
+   - Added `is_private_wifi_ip()` and ranked `get_local_ip_addresses()` to prioritize private Wi-Fi/Hotspot subnets (`192.168.*`, `10.*`, `172.16-31.*`) ahead of link-local (`169.254.*`) and virtual adapters.
+   - Upgraded `discover_lan_hosts()` to send UDP discovery probes over per-interface bound sockets alongside the default socket (`select` across all sockets), ensuring mobile Hotspot and secondary Wi-Fi adapters discover peers reliably on multi-adapter Windows laptops.
+2. **Direct `📶 Wi-Fi 1v1` Access, Clock Sync & Rematch (`ui.py`, `ui_dialogs.py`):**
+   - Added a `📶 Wi-Fi 1v1` button directly on the sidebar mode header row (`mode_row`, verified no overlap at `1280x680` with `title_overlap=False`, `mode_overlap=False`).
+   - Added Host IP:Port display on the status banner while waiting, `📋 Copy IP:Port` in `open_lan_dialog()`, idempotent `HELLO_REQ` client handshake, clock synchronization (`w_clock` / `b_clock`) on each `MOVE`, and 1-click post-game `🔄 Rematch` (`REMATCH_REQ` / `REMATCH_ACC` with swapped colors).
+
+### Verification
+- `python -m py_compile lan_net.py ui.py ui_dialogs.py tests/test_chess_utils.py` — Passed.
+- `1280x680` UI fit probe: `LAYOUT_FIT: 386 mode_overlap: False title_overlap: False wifi_btn_w: 83`.
+- `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 23.519s)**.
+
+
 
 
 
