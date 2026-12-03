@@ -1612,6 +1612,31 @@ class GambitUIFlowTests(unittest.TestCase):
         self.assertEqual(results["resumed_btn_text"], "⏸ Stop AI")
         self.assertGreater(results["resumed_moves_len"], len(results["aivai_stop_moves"]))
 
+    def test_desktop_multipage_navigation_and_sidebar_tabs(self):
+        prev_cwd = os.getcwd()
+        os.chdir(ROOT_DIR)
+        root = tk.Tk()
+        root.withdraw()
+        app = ui.GambitUI(root, prompt_mode_on_start=False)
+        try:
+            root.update()
+            self.assertEqual(app.active_page, "play")
+            self.assertEqual(app.active_sidebar_tab, "moves")
+            for p in ("home", "train", "online", "profile", "play"):
+                app.switch_page(p)
+                root.update()
+                self.assertEqual(app.active_page, p)
+            for tab in ("analysis", "setup", "moves"):
+                app.switch_sidebar_tab(tab)
+                root.update()
+                self.assertEqual(app.active_sidebar_tab, tab)
+            app.apply_sidebar_theme("Arctic Light", save=False)
+            self.assertEqual(app.sidebar_theme_name, "Arctic Light")
+        finally:
+            os.chdir(prev_cwd)
+            if not app.closing:
+                app.close()
+
 
 if __name__ == "__main__":
     unittest.main()

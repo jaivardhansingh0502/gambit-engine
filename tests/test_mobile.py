@@ -60,6 +60,8 @@ class MobileAppTests(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 html = resp.read().decode("utf-8")
                 self.assertIn("GAMBIT CHESS", html)
+                for pg in ("page-play", "page-modes", "page-train", "page-wifi", "page-profile", "bottom-nav"):
+                    self.assertIn(pg, html)
 
             with urllib.request.urlopen(f"{base}/manifest.json", timeout=5) as resp:
                 manifest = json.loads(resp.read().decode("utf-8"))

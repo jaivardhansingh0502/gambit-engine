@@ -79,10 +79,95 @@ button.success {
 .app-shell {
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(8px + env(safe-area-inset-top)) 10px calc(18px + env(safe-area-inset-bottom));
+  padding: calc(8px + env(safe-area-inset-top)) 10px calc(76px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.app-page {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.app-page.active {
+  display: flex;
+}
+
+.hub-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 13px;
+}
+
+.mode-cards-grid,
+.train-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.train-launch-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+}
+
+.train-launch-card strong {
+  font-size: 0.92rem;
+}
+
+.train-launch-card span {
+  font-size: 0.72rem;
+  opacity: 0.88;
+  font-weight: 500;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 560px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 5px 6px calc(6px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  z-index: 900;
+}
+
+.bottom-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 4px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 10px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.bottom-nav-btn span:first-child {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.bottom-nav-btn.active {
+  background: rgba(13, 148, 136, 0.16);
+  color: var(--accent-soft);
 }
 
 /* Header */

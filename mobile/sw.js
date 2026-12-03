@@ -1,4 +1,4 @@
-const CACHE_NAME = "gambit-chess-mobile-v4";
+const CACHE_NAME = "gambit-chess-mobile-v5";
 const ASSETS = [
   "./",
   "./index.html",

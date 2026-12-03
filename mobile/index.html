@@ -15,7 +15,7 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Install PWA Prompt (shown when installable) -->
+    <!-- Install PWA Prompt -->
     <div id="installBanner" class="install-banner hidden">
       <span id="installBannerText">Install Gambit Chess on your Home Screen for offline play.</span>
       <div style="display:flex;gap:6px;">
@@ -24,10 +24,10 @@
       </div>
     </div>
 
-    <!-- Top Header -->
+    <!-- Minimal Top Header -->
     <header class="top-bar">
       <div class="brand">
-        <span style="font-size:1.3rem;">♟</span>
+        <span style="font-size:1.25rem;">♟</span>
         <div>
           <div class="brand-title">GAMBIT CHESS</div>
           <div class="opening-text" id="openingBanner">Starting Position</div>
@@ -36,132 +36,212 @@
       <div class="icon-actions">
         <span class="status-pill" id="modeBadge">PvAI</span>
         <button class="icon-btn" id="btnSoundToggle" title="Sound">🔊</button>
-        <button class="icon-btn" id="btnSettingsOpen" title="Settings">⚙️</button>
+        <button class="icon-btn" id="btnSettingsOpen" title="Appearance & Profile">🎨</button>
       </div>
     </header>
 
-    <!-- Mode Tabs -->
-    <nav class="mode-tabs" aria-label="Game modes">
-      <button class="mode-tab active" data-mode="PvAI">🤖 PvAI</button>
-      <button class="mode-tab" data-mode="PvP">👥 Pass&Play</button>
-      <button class="mode-tab" data-mode="WIFI">📶 Wi-Fi 1v1</button>
-      <button class="mode-tab" data-mode="AIvAI">⚡ AI vs AI</button>
-      <button class="mode-tab" data-mode="Puzzle">🎓 Train</button>
-    </nav>
-
-    <!-- Top Opponent Strip -->
-    <div class="player-strip" id="topPlayerStrip">
-      <div class="player-meta">
-        <span class="turn-dot"></span>
-        <span class="player-name" id="topPlayerName">Black (AI)</span>
-        <span class="captured-tray" id="topCaptured"></span>
-        <span class="adv-badge hidden" id="topAdvBadge"></span>
-      </div>
-      <div class="clock-box" id="topClock">∞</div>
-    </div>
-
-    <!-- Eval Bar + 8x8 Interactive Board -->
-    <section class="board-stage">
-      <div class="eval-bar-wrap" id="evalBarWrap">
-        <span class="eval-bar-label top" id="evalTopLbl"></span>
-        <div class="eval-bar-white" id="evalBarWhite"></div>
-        <span class="eval-bar-label bottom" id="evalBottomLbl">0.0</span>
-      </div>
-      <div class="board-wrap" id="boardWrap">
-        <div class="board-grid" id="boardGrid"></div>
-        <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
-      </div>
-    </section>
-
-    <!-- Bottom Player Strip -->
-    <div class="player-strip active" id="bottomPlayerStrip">
-      <div class="player-meta">
-        <span class="turn-dot"></span>
-        <span class="player-name" id="bottomPlayerName">White (You)</span>
-        <span class="captured-tray" id="bottomCaptured"></span>
-        <span class="adv-badge hidden" id="bottomAdvBadge"></span>
-      </div>
-      <div class="clock-box" id="bottomClock">∞</div>
-    </div>
-
-    <!-- Live Status & Action Bar -->
-    <section class="info-card">
-      <div class="status-row">
-        <div class="game-status-text" id="statusLabel">White to move</div>
-        <div class="eval-text" id="evalReadout">Equal: 0.0</div>
+    <!-- PAGE 1: PLAY BOARD (Uncluttered Single-Viewport Focus) -->
+    <main id="page-play" class="app-page active">
+      <div class="player-strip" id="topPlayerStrip">
+        <div class="player-meta">
+          <span class="turn-dot"></span>
+          <span class="player-name" id="topPlayerName">Black (AI)</span>
+          <span class="captured-tray" id="topCaptured"></span>
+          <span class="adv-badge hidden" id="topAdvBadge"></span>
+        </div>
+        <div class="clock-box" id="topClock">∞</div>
       </div>
 
-      <!-- AI vs AI Pause / What-If / Restore Bar -->
-      <div class="aivai-bar" id="aiVsAiBar">
-        <button id="btnAiPause" class="primary">⏸ Pause AI</button>
-        <button id="btnWhatIf" disabled>🌿 Play What-If</button>
-        <button id="btnReturnOriginal" disabled>↩ Original Pos</button>
+      <section class="board-stage">
+        <div class="eval-bar-wrap" id="evalBarWrap">
+          <span class="eval-bar-label top" id="evalTopLbl"></span>
+          <div class="eval-bar-white" id="evalBarWhite"></div>
+          <span class="eval-bar-label bottom" id="evalBottomLbl">0.0</span>
+        </div>
+        <div class="board-wrap" id="boardWrap">
+          <div class="board-grid" id="boardGrid"></div>
+          <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+        </div>
+      </section>
+
+      <div class="player-strip active" id="bottomPlayerStrip">
+        <div class="player-meta">
+          <span class="turn-dot"></span>
+          <span class="player-name" id="bottomPlayerName">White (You)</span>
+          <span class="captured-tray" id="bottomCaptured"></span>
+          <span class="adv-badge hidden" id="bottomAdvBadge"></span>
+        </div>
+        <div class="clock-box" id="bottomClock">∞</div>
       </div>
 
-      <!-- Quick Controls -->
-      <div class="action-grid">
-        <button id="btnHint">💡 Hint</button>
-        <button id="btnFlip">⇅ Flip</button>
-        <button id="btnBack">◀ Back</button>
-        <button id="btnNext">Next ▶</button>
-        <button id="btnLive">↺ Live</button>
-        <button id="btnNewGame" class="primary">✨ New</button>
-      </div>
-    </section>
+      <!-- Compact Live Status + Play Controls -->
+      <section class="info-card">
+        <div class="status-row">
+          <div class="game-status-text" id="statusLabel">White to move</div>
+          <div class="eval-text" id="evalReadout">Equal: 0.0</div>
+        </div>
 
-    <!-- Context Panel (Moves / Training / Wi-Fi 1v1 / Tools) -->
-    <section class="panel-card">
-      <div class="panel-tabs">
-        <button class="panel-tab active" data-panel="moves">📜 Moves</button>
-        <button class="panel-tab" data-panel="training">🎓 Training</button>
-        <button class="panel-tab" data-panel="wifi">📶 Wi-Fi 1v1</button>
-        <button class="panel-tab" data-panel="tools">🧰 PGN / Stats</button>
-      </div>
+        <!-- Inline Training Prompt (visible only during Puzzle/Rush/Coord mode) -->
+        <div id="playTrainBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+          <div id="trainCard" style="font-size:0.84rem;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 10px;">
+            Tap <strong>▶ Start / Retry</strong> to begin!
+          </div>
+          <div class="row-btns">
+            <button id="btnTrainStart" class="primary">▶ Start / Retry</button>
+            <button id="btnTrainHint">💡 Solution</button>
+            <button id="btnTrainNext">Next ▶</button>
+          </div>
+        </div>
 
-      <!-- Moves Panel -->
-      <div id="panel-moves">
+        <!-- AI vs AI Controls (visible only in AIvAI) -->
+        <div class="aivai-bar" id="aiVsAiBar">
+          <button id="btnAiPause" class="primary">⏸ Pause AI</button>
+          <button id="btnWhatIf" disabled>🌿 Play What-If</button>
+          <button id="btnReturnOriginal" disabled>↩ Original</button>
+        </div>
+
+        <div class="action-grid">
+          <button id="btnBack">◀ Back</button>
+          <button id="btnNext">Next ▶</button>
+          <button id="btnHint">💡 Hint</button>
+          <button id="btnFlip">⇅ Flip</button>
+          <button id="btnNewGame" class="primary">✨ New</button>
+          <button id="btnPlayMore">⋯ Moves</button>
+        </div>
+      </section>
+
+      <!-- Collapsible Moves & Match Actions Drawer -->
+      <section id="playMoreDrawer" class="panel-card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:0.82rem;color:var(--muted);">Move History & Match Controls</strong>
+          <button id="btnLive" style="padding:4px 8px;font-size:0.74rem;">↺ Jump Live</button>
+        </div>
         <div class="moves-strip" id="movesList"></div>
-        <div class="row-btns" style="margin-top:8px;">
+        <div class="row-btns">
           <button id="btnResign" class="danger">🏳 Resign</button>
           <button id="btnDraw">½ Draw</button>
-          <button id="btnAutoReplay">▶ Auto-Play</button>
-          <button id="btnChess960">🎲 Chess960</button>
+          <button id="btnAutoReplay">▶ Replay</button>
+          <button id="btnChess960">🎲 960</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- PAGE 2: MODES HUB -->
+    <main id="page-modes" class="app-page">
+      <div class="hub-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-weight:800;font-size:1.05rem;">🎮 Game Modes</div>
+            <div style="font-size:0.78rem;color:var(--accent-soft);margin-top:2px;" id="modesEloText">Gambit Elo: 1200 (Peak 1200)</div>
+          </div>
+          <button class="primary" id="btnResumePlayPage">♟ Board</button>
         </div>
       </div>
 
-      <!-- Training Panel -->
-      <div id="panel-training" class="hidden">
+      <div class="hub-card">
+        <div style="font-weight:800;font-size:0.96rem;margin-bottom:6px;">🤖 Play vs AI Bot</div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">Pick from 6 personality bots (650 – 2050 Elo) or classic search depths.</div>
         <div class="form-grid">
           <div class="field">
-            <label>Category</label>
-            <select id="trainCategory">
-              <option value="Tactics">Tactics (24)</option>
-              <option value="Puzzle Rush">🔥 Puzzle Rush (3m)</option>
-              <option value="Survival">❤️ Survival (3 Lives)</option>
-              <option value="Endgames">Endgames (6)</option>
-              <option value="Openings">Openings (6)</option>
-              <option value="Coord">Coord Speed (60s)</option>
+            <label>AI Bot / Level</label>
+            <select id="setDifficulty">
+              <option value="Rookie Leo (650)">🤖 Rookie Leo (650)</option>
+              <option value="Tactician Mira (1050)">⚔️ Tactician Mira (1050)</option>
+              <option value="Tal Bot (1450)">🔥 Tal Bot (1450)</option>
+              <option value="Iron Tigran (1550)">🛡️ Iron Tigran (1550)</option>
+              <option value="Endgame Aria (1750)">👑 Endgame Aria (1750)</option>
+              <option value="Grandmaster Rex (2050)">🏆 Grandmaster Rex (2050)</option>
+              <option value="Easy (Depth 2)">Easy (Depth 2)</option>
+              <option value="Medium (Depth 4)">Medium (Depth 4)</option>
+              <option value="Hard (Depth 5)">Hard (Depth 5)</option>
             </select>
           </div>
           <div class="field">
-            <label>Progress</label>
-            <div style="padding:7px 9px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:0.8rem;" id="trainStats">Solved: 0 | Streak: 0</div>
+            <label>Play As</label>
+            <select id="setPlayAs">
+              <option value="WHITE">White</option>
+              <option value="BLACK">Black</option>
+              <option value="RANDOM">Random</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:span 2;">
+            <label>Time Control</label>
+            <select id="setTimeControl">
+              <option value="Untimed">Untimed</option>
+              <option value="Bullet (1+0)">Bullet (1+0)</option>
+              <option value="Blitz (3+2)">Blitz (3+2)</option>
+              <option value="Blitz (5+3)">Blitz (5+3)</option>
+              <option value="Rapid (10+0)">Rapid (10+0)</option>
+              <option value="Rapid (15+10)">Rapid (15+10)</option>
+            </select>
           </div>
         </div>
-        <div id="trainCard" style="margin-top:8px;font-size:0.84rem;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 10px;">
-          Select <strong>🎓 Train</strong> mode above or tap <strong>Start Training</strong>.
-        </div>
-        <div class="row-btns" style="margin-top:8px;">
-          <button id="btnTrainStart" class="primary">▶ Start / Retry</button>
-          <button id="btnTrainHint">💡 Solution</button>
-          <button id="btnTrainNext">Next ▶</button>
-        </div>
+        <button id="btnStartBotMatch" class="primary" style="width:100%;margin-top:8px;">▶ Start Bot Match</button>
       </div>
 
-      <!-- Wi-Fi / Hotspot / Online 1v1 Panel -->
-      <div id="panel-wifi" class="hidden">
+      <div class="hub-card">
+        <div style="font-weight:800;font-size:0.96rem;margin-bottom:8px;">⚡ Quick Modes</div>
+        <div class="mode-cards-grid">
+          <button class="mode-tab" data-mode="PvP" style="padding:12px 8px;font-size:0.82rem;">👥 Pass & Play</button>
+          <button class="mode-tab" data-mode="AIvAI" style="padding:12px 8px;font-size:0.82rem;">⚡ AI vs AI</button>
+          <button id="btnModesChess960" style="padding:12px 8px;font-size:0.82rem;">🎲 Chess960</button>
+          <button class="mode-tab" data-mode="WIFI" style="padding:12px 8px;font-size:0.82rem;">📶 Wi-Fi / QR 1v1</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- PAGE 3: TRAINING HUB -->
+    <main id="page-train" class="app-page">
+      <div class="hub-card">
+        <div style="font-weight:800;font-size:1.05rem;">🎓 Training & Speed Drills</div>
+        <div style="margin-top:6px;padding:7px 9px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:0.8rem;" id="trainStats">Solved: 0 | Streak: 0 | Rush: 0 | Surv: 0</div>
+        <select id="trainCategory" class="hidden">
+          <option value="Tactics">Tactics (24)</option>
+          <option value="Puzzle Rush">Puzzle Rush (3m)</option>
+          <option value="Survival">Survival (3 Lives)</option>
+          <option value="Endgames">Endgames (6)</option>
+          <option value="Openings">Openings (6)</option>
+          <option value="Coord">Coord Speed (60s)</option>
+        </select>
+      </div>
+
+      <div class="train-cards-grid">
+        <button class="train-launch-card" data-train-cat="Puzzle Rush" style="background:linear-gradient(135deg,#991B1B,#DC2626);color:#fff;">
+          <strong>🔥 Puzzle Rush</strong>
+          <span>3-Min Speed · 3 Strikes</span>
+        </button>
+        <button class="train-launch-card" data-train-cat="Survival" style="background:linear-gradient(135deg,#5B21B6,#7C3AED);color:#fff;">
+          <strong>❤️ Survival</strong>
+          <span>Untimed · 3 Lives Endless</span>
+        </button>
+        <button class="train-launch-card" data-train-cat="Tactics" style="background:linear-gradient(135deg,#B45309,#D97706);color:#fff;">
+          <strong>🧩 Tactics (24)</strong>
+          <span>Mates, Forks & Deflections</span>
+        </button>
+        <button class="train-launch-card" data-train-cat="Endgames" style="background:linear-gradient(135deg,#0F766E,#0D9488);color:#fff;">
+          <strong>👑 Endgames (6)</strong>
+          <span>Lucena, Ladder & Promotions</span>
+        </button>
+        <button class="train-launch-card" data-train-cat="Openings" style="background:linear-gradient(135deg,#047857,#059669);color:#fff;">
+          <strong>📖 Openings (6)</strong>
+          <span>White & Black Repertoire</span>
+        </button>
+        <button class="train-launch-card" data-train-cat="Coord">
+          <strong>🎯 Coord Speed</strong>
+          <span>60s Square Vision Drill</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- PAGE 4: WI-FI / QR / ONLINE 1v1 HUB -->
+    <main id="page-wifi" class="app-page">
+      <div class="hub-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div style="font-weight:800;font-size:1.02rem;">📶 Phone ↔ Phone & QR 1v1</div>
+          <button id="btnWifiOpenBoard" class="primary" style="padding:5px 10px;font-size:0.76rem;">♟ Open Board</button>
+        </div>
         <div style="font-size:0.8rem;color:var(--muted);" id="wifiInfo">
-          Direct <strong>Phone ↔ Phone</strong> over Mobile Hotspot / Wi-Fi (no laptop needed) — tap <strong>Create Room</strong> on Phone 1 and <strong>Scan Rooms</strong> on Phone 2.
+          Direct <strong>Phone ↔ Phone</strong> over Hotspot / Wi-Fi or QR code — create a room or scan nearby hosts.
         </div>
         <div id="wifiQrBox" class="hidden" style="margin-top:8px;">
           <div style="display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px;">
@@ -173,6 +253,7 @@
             </div>
           </div>
         </div>
+
         <div class="form-grid" style="margin-top:8px;">
           <div class="field">
             <label>Your Name</label>
@@ -201,11 +282,13 @@
             </select>
           </div>
         </div>
+
         <div class="row-btns" style="margin-top:8px;">
           <button id="btnWifiHost" class="primary">🏠 Create Room</button>
           <button id="btnWifiScanRooms">⟳ Scan Rooms</button>
         </div>
         <div id="wifiRoomsBox" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;"></div>
+
         <div class="form-grid" style="margin-top:8px;">
           <div class="field">
             <label>Room Code</label>
@@ -219,124 +302,107 @@
             </div>
           </div>
         </div>
+
         <div class="row-btns" style="margin-top:8px;">
           <button id="btnWifiTakeback">↩ Takeback</button>
           <button id="btnWifiRematch">🔄 Rematch</button>
         </div>
-        <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
-          <div style="font-size:0.74rem;color:var(--muted);font-weight:700;margin-bottom:4px;">💬 Match Chat & Reactions</div>
-          <div id="wifiChatLog" style="max-height:76px;overflow-y:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px;font-size:0.78rem;margin-bottom:6px;color:var(--muted);">No messages yet.</div>
-          <div class="row-btns" style="margin-bottom:6px;">
-            <button class="wifi-rx" data-rx="👋 GLHF!">👋 GLHF</button>
-            <button class="wifi-rx" data-rx="👏 Nice!">👏 Nice</button>
-            <button class="wifi-rx" data-rx="😅 Oops!">😅 Oops</button>
-            <button class="wifi-rx" data-rx="🤝 GG!">🤝 GG</button>
-          </div>
-          <div style="display:flex;gap:6px;">
-            <input id="wifiChatInput" placeholder="Message opponent..." style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:0.82rem;" />
-            <button id="btnWifiSendChat" class="primary">Send</button>
-          </div>
+      </div>
+
+      <div class="hub-card">
+        <div style="font-size:0.78rem;color:var(--muted);font-weight:700;margin-bottom:6px;">💬 Match Chat & Reactions</div>
+        <div id="wifiChatLog" style="max-height:84px;overflow-y:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px;font-size:0.78rem;margin-bottom:6px;color:var(--muted);">No messages yet.</div>
+        <div class="row-btns" style="margin-bottom:6px;">
+          <button class="wifi-rx" data-rx="👋 GLHF!">👋 GLHF</button>
+          <button class="wifi-rx" data-rx="👏 Nice!">👏 Nice</button>
+          <button class="wifi-rx" data-rx="😅 Oops!">😅 Oops</button>
+          <button class="wifi-rx" data-rx="🤝 GG!">🤝 GG</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input id="wifiChatInput" placeholder="Message opponent..." style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:0.82rem;" />
+          <button id="btnWifiSendChat" class="primary">Send</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- PAGE 5: PROFILE, APPEARANCE & PGN/FEN TOOLS -->
+    <main id="page-profile" class="app-page">
+      <div class="hub-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div style="font-weight:800;font-size:1.02rem;">👤 Player Stats & Library</div>
+          <button id="btnSavedGames" class="primary">📚 Library (<span id="savedCountBadge">0</span>)</button>
+        </div>
+        <div id="profileEloCard" style="font-size:0.82rem;color:var(--accent-soft);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+          Elo: 1200 (Peak 1200) · Rush: 0 · Survival: 0
         </div>
       </div>
 
-      <!-- Tools / PGN / FEN / Stats Panel -->
-      <div id="panel-tools" class="hidden">
+      <div class="hub-card">
+        <div style="font-weight:800;font-size:0.96rem;margin-bottom:8px;">🎨 Appearance & Assist</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Piece Style</label>
+            <select id="setPieceStyle">
+              <option value="Vector Staunton">Vector Staunton</option>
+              <option value="Modern Minimal">Modern Minimal</option>
+              <option value="Classic Unicode">Classic Unicode</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Board Theme</label>
+            <select id="setBoardTheme">
+              <option value="Classic Green">Classic Green</option>
+              <option value="Walnut Wood">Walnut Wood</option>
+              <option value="Slate Blue">Slate Blue</option>
+              <option value="Tournament Charcoal">Tournament Charcoal</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:span 2;">
+            <label>App Theme</label>
+            <select id="setUiTheme">
+              <option value="Obsidian Emerald">Obsidian Emerald</option>
+              <option value="Midnight Indigo">Midnight Indigo</option>
+              <option value="Warm Espresso">Warm Espresso</option>
+              <option value="Arctic Light">Arctic Light</option>
+            </select>
+          </div>
+        </div>
+        <div class="row-btns" style="margin-top:8px;">
+          <button id="btnToggleEvalBar">Eval Bar: ON</button>
+          <button id="btnToggleBlindfold">Blindfold: OFF</button>
+          <button id="btnToggleAutoFlip">PvP Auto-Flip: OFF</button>
+        </div>
+        <button id="btnApplySettings" class="primary" style="width:100%;margin-top:8px;">✓ Apply Appearance</button>
+      </div>
+
+      <div class="hub-card">
+        <div style="font-weight:800;font-size:0.96rem;margin-bottom:8px;">🧰 FEN & PGN Import / Export</div>
         <div class="row-btns">
           <button id="btnCopyFen">📋 Copy FEN</button>
           <button id="btnPasteFen">📥 Load FEN</button>
           <button id="btnCopyPgn">📄 Copy PGN</button>
-          <button id="btnSavedGames">📚 Library (<span id="savedCountBadge">0</span>)</button>
         </div>
         <div class="field" style="margin-top:8px;">
-          <label>FEN / PGN Input</label>
           <textarea id="fenPgnInput" rows="2" placeholder="Paste FEN string to load position..."></textarea>
         </div>
       </div>
-    </section>
+    </main>
   </div>
+
+  <!-- Fixed Bottom Navigation Bar -->
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <button class="bottom-nav-btn active" data-page="play"><span>♟</span><span>Play</span></button>
+    <button class="bottom-nav-btn" data-page="modes"><span>🏠</span><span>Modes</span></button>
+    <button class="bottom-nav-btn" data-page="train"><span>🎓</span><span>Train</span></button>
+    <button class="bottom-nav-btn" data-page="wifi"><span>📶</span><span>1v1</span></button>
+    <button class="bottom-nav-btn" data-page="profile"><span>👤</span><span>Profile</span></button>
+  </nav>
 
   <!-- Promotion Modal -->
   <div id="promoModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-title">Promote Pawn</div>
       <div class="promo-grid" id="promoChoices"></div>
-    </div>
-  </div>
-
-  <!-- Settings Modal -->
-  <div id="settingsModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <div class="modal-title">Game & Theme Settings</div>
-        <button id="btnSettingsClose">✕</button>
-      </div>
-      <div class="form-grid">
-        <div class="field">
-          <label>AI Bot / Level</label>
-          <select id="setDifficulty">
-            <option value="Rookie Leo (650)">🤖 Rookie Leo (650)</option>
-            <option value="Tactician Mira (1050)">⚔️ Tactician Mira (1050)</option>
-            <option value="Tal Bot (1450)">🔥 Tal Bot (1450)</option>
-            <option value="Iron Tigran (1550)">🛡️ Iron Tigran (1550)</option>
-            <option value="Endgame Aria (1750)">👑 Endgame Aria (1750)</option>
-            <option value="Grandmaster Rex (2050)">🏆 Grandmaster Rex (2050)</option>
-            <option value="Easy (Depth 2)">Easy (Depth 2)</option>
-            <option value="Medium (Depth 4)">Medium (Depth 4)</option>
-            <option value="Hard (Depth 5)">Hard (Depth 5)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Time Control</label>
-          <select id="setTimeControl">
-            <option value="Untimed">Untimed</option>
-            <option value="Bullet (1+0)">Bullet (1+0)</option>
-            <option value="Blitz (3+2)">Blitz (3+2)</option>
-            <option value="Blitz (5+3)">Blitz (5+3)</option>
-            <option value="Rapid (10+0)">Rapid (10+0)</option>
-            <option value="Rapid (15+10)">Rapid (15+10)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Play As (PvAI)</label>
-          <select id="setPlayAs">
-            <option value="WHITE">White</option>
-            <option value="BLACK">Black</option>
-            <option value="RANDOM">Random</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Piece Style</label>
-          <select id="setPieceStyle">
-            <option value="Vector Staunton">Vector Staunton</option>
-            <option value="Modern Minimal">Modern Minimal</option>
-            <option value="Classic Unicode">Classic Unicode</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Board Theme</label>
-          <select id="setBoardTheme">
-            <option value="Classic Green">Classic Green</option>
-            <option value="Walnut Wood">Walnut Wood</option>
-            <option value="Slate Blue">Slate Blue</option>
-            <option value="Tournament Charcoal">Tournament Charcoal</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>App Theme</label>
-          <select id="setUiTheme">
-            <option value="Obsidian Emerald">Obsidian Emerald</option>
-            <option value="Midnight Indigo">Midnight Indigo</option>
-            <option value="Warm Espresso">Warm Espresso</option>
-            <option value="Arctic Light">Arctic Light</option>
-          </select>
-        </div>
-      </div>
-      <div class="row-btns">
-        <button id="btnToggleEvalBar">Eval Bar: ON</button>
-        <button id="btnToggleBlindfold">Blindfold: OFF</button>
-        <button id="btnToggleAutoFlip">PvP Auto-Flip: OFF</button>
-      </div>
-      <button id="btnApplySettings" class="primary">Apply & Close</button>
     </div>
   </div>
 

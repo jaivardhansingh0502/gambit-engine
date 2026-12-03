@@ -686,6 +686,23 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `node --check mobile/app.js`, `mobile/ai_worker.js`, `mobile/qr.js`, and SVG QR + 36-drill Node tests — Passed.
 - `python -m unittest discover -s tests -v` — **62 / 62 tests passed (`OK` in 61.335s)**.
 
+---
+
+## Milestone 31: Multi-Page UI Architecture & Uncluttered Workspace Redesign (Desktop & Mobile)
+
+### Implemented Features
+1. **Desktop Navigation Rail & Dedicated Multi-Page Views (`ui_pages.py`, `ui.py`, `build_app.py`):**
+   - Added a slim left navigation rail (`74px`, `nav_rail`) switching cleanly between **5 dedicated workspaces**: `♟ Play` (live board + clean sidebar), `🏠 Home` (mode cards, bot selector & Elo hero), `🎓 Train` (Puzzle Rush, Survival, Tactics, Endgames, Openings & Coord cards), `🌍 Online` (Cross-Play QR hub, Mobile server & LAN/USB4 discovery), and `👤 Profile` (Elo/W-D-L stats, Board/App/Piece style pickers, Saved Library, PGN/FEN & External UCI).
+   - Replaced the cluttered single-column Play sidebar (`history_frame`) with a clean header (`♟ GAMBIT`, Mode badge, `🏠 Modes`, Sound toggle), Player Clocks card, slim live Eval Headline/Sparkline strip, and **3 focused sidebar tabs**: `📜 Moves` (default spacious notation + replay/match controls), `📊 Analysis` (eval bar, C++/AI breakdown, material & Review/What-If), and `⚙ Match` (time control, side, 6 AI bots, quick mode & utility buttons).
+2. **Mobile 5-Page App Shell + Fixed Bottom Navigation (`mobile/index.html`, `mobile/styles.css`, `mobile/app.js`, `mobile/sw.js`):**
+   - Converted the single-scroll mobile page into **5 clean screens** (`#page-play`, `#page-modes`, `#page-train`, `#page-wifi`, `#page-profile`) navigated via a fixed **Bottom Navigation Bar** (`.bottom-nav`).
+   - Kept `#page-play` uncluttered to fit in one viewport with an expandable `#playMoreDrawer` (`⋯ Moves`) for move history, Resign, Draw, Replay & Chess960, and contextual inline `#playTrainBox` when solving puzzles/rush.
+
+### Verification
+- `python -m py_compile ui.py ui_pages.py build_app.py tests/test_ui_logic.py tests/test_mobile.py` — Passed.
+- Desktop `1280x680` layout probe across all 5 pages and 3 sidebar tabs (`NAV_RAIL: 74 | PLAY_FRAME: 1196 | HIST: 364 | ACTION_BOTTOM: 434 < WIN_H: 729`) — Passed.
+- `python -m unittest discover -s tests -v` — **63 / 63 tests passed (`OK` in 26.423s)** including `test_desktop_multipage_navigation_and_sidebar_tabs`.
+
 
 
 

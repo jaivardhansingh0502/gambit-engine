@@ -1341,12 +1341,8 @@
     });
 
     if (gameMode === "Puzzle") {
-      switchPanelTab("training");
       startTrainingItem(trainIndex);
       return;
-    }
-    if (gameMode === "WIFI") {
-      switchPanelTab("wifi");
     }
 
     renderAll();
@@ -1686,6 +1682,8 @@
         ? trainCategory
         : (gameMode === "WIFI" && wifiPingMs ? `WIFI ${wifiPingMs}ms` : gameMode);
     document.getElementById("openingBanner").textContent = detectOpeningName(moveHistory, initialFen);
+    const trainBox = document.getElementById("playTrainBox");
+    if (trainBox) trainBox.classList.toggle("hidden", gameMode !== "Puzzle");
     updateAiVsAiButtons();
   }
 
@@ -1722,12 +1720,45 @@
     renderMovesList();
   }
 
-  // ---------------- PANEL & MODAL CONTROLLERS ----------------
-  function switchPanelTab(name) {
-    document.querySelectorAll(".panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.panel === name));
-    ["moves", "training", "wifi", "tools"].forEach((p) => {
-      document.getElementById(`panel-${p}`).classList.toggle("hidden", p !== name);
+  // ---------------- PAGE NAVIGATION & CONTROLLERS ----------------
+  function syncSettingsInputsUi() {
+    const map = [
+      ["setDifficulty", settings.difficulty],
+      ["setTimeControl", settings.timeControl],
+      ["setPlayAs", settings.playAs],
+      ["setPieceStyle", settings.pieceStyle],
+      ["setBoardTheme", settings.boardTheme],
+      ["setUiTheme", settings.uiTheme],
+    ];
+    for (const [id, val] of map) {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    }
+    const eb = document.getElementById("btnToggleEvalBar");
+    const bf = document.getElementById("btnToggleBlindfold");
+    const af = document.getElementById("btnToggleAutoFlip");
+    if (eb) eb.textContent = `Eval Bar: ${settings.showEvalBar ? "ON" : "OFF"}`;
+    if (bf) bf.textContent = `Blindfold: ${settings.blindfold ? "ON" : "OFF"}`;
+    if (af) af.textContent = `PvP Auto-Flip: ${settings.autoFlipPvp ? "ON" : "OFF"}`;
+    const modesElo = document.getElementById("modesEloText");
+    if (modesElo) modesElo.textContent = `Gambit Elo: ${settings.eloRating || 1200} (Peak ${settings.eloPeak || 1200})`;
+    const profCard = document.getElementById("profileEloCard");
+    if (profCard) {
+      profCard.textContent = `Elo: ${settings.eloRating || 1200} (Peak ${settings.eloPeak || 1200}) · Rush Best: ${settings.puzzleRushBest || 0} · Survival Best: ${settings.puzzleSurvivalBest || 0}`;
+    }
+  }
+
+  function switchAppPage(pageName) {
+    ["play", "modes", "train", "wifi", "profile"].forEach((p) => {
+      const pg = document.getElementById(`page-${p}`);
+      if (pg) pg.classList.toggle("active", p === pageName);
     });
+    document.querySelectorAll(".bottom-nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.page === pageName);
+    });
+    if (pageName === "modes" || pageName === "profile") syncSettingsInputsUi();
+    if (pageName === "train") updateTrainingStatsUi();
+    if (pageName === "play") renderBoard();
   }
 
   function bindUiEvents() {
@@ -1737,23 +1768,70 @@
     boardWrap.addEventListener("pointerup", onBoardPointerUp);
     boardWrap.addEventListener("pointercancel", onBoardPointerUp);
 
+    document.querySelectorAll(".bottom-nav-btn").forEach((btn) => {
+      btn.onclick = () => switchAppPage(btn.dataset.page);
+    });
+
+    const btnResume = document.getElementById("btnResumePlayPage");
+    if (btnResume) btnResume.onclick = () => switchAppPage("play");
+    const btnWifiBoard = document.getElementById("btnWifiOpenBoard");
+    if (btnWifiBoard) btnWifiBoard.onclick = () => switchAppPage("play");
+
+    const btnStartBot = document.getElementById("btnStartBotMatch");
+    if (btnStartBot) {
+      btnStartBot.onclick = () => {
+        settings.difficulty = document.getElementById("setDifficulty").value;
+        settings.playAs = document.getElementById("setPlayAs").value;
+        settings.timeControl = document.getElementById("setTimeControl").value;
+        saveSettings();
+        initClocks();
+        startNewGameState({ mode: "PvAI", fen: STANDARD_START_FEN });
+        switchAppPage("play");
+      };
+    }
+
+    const btnModes960 = document.getElementById("btnModesChess960");
+    if (btnModes960) {
+      btnModes960.onclick = () => {
+        startNewGameState({ mode: "PvAI", fen: generateChess960Fen() });
+        switchAppPage("play");
+      };
+    }
+
     document.querySelectorAll(".mode-tab").forEach((btn) => {
       btn.onclick = () => {
         const m = btn.dataset.mode;
         if (m === "WIFI") {
-          document.querySelectorAll(".mode-tab").forEach((x) => x.classList.toggle("active", x.dataset.mode === "WIFI"));
           gameMode = "WIFI";
-          switchPanelTab("wifi");
+          switchAppPage("wifi");
           renderStatus();
           return;
         }
         startNewGameState({ mode: m, fen: STANDARD_START_FEN });
+        switchAppPage("play");
       };
     });
 
-    document.querySelectorAll(".panel-tab").forEach((btn) => {
-      btn.onclick = () => switchPanelTab(btn.dataset.panel);
+    document.querySelectorAll(".train-launch-card").forEach((btn) => {
+      btn.onclick = () => {
+        const cat = btn.dataset.trainCat || "Tactics";
+        trainCategory = cat;
+        const sel = document.getElementById("trainCategory");
+        if (sel) sel.value = cat;
+        trainIndex = 0;
+        gameMode = "Puzzle";
+        switchAppPage("play");
+        startTrainingItem(0);
+      };
     });
+
+    const btnPlayMore = document.getElementById("btnPlayMore");
+    if (btnPlayMore) {
+      btnPlayMore.onclick = () => {
+        const drawer = document.getElementById("playMoreDrawer");
+        if (drawer) drawer.classList.toggle("hidden");
+      };
+    }
 
     document.getElementById("btnSoundToggle").onclick = () => {
       settings.soundEnabled = !settings.soundEnabled;
@@ -1844,12 +1922,12 @@
       if (autoReplayTimer) {
         clearInterval(autoReplayTimer);
         autoReplayTimer = null;
-        document.getElementById("btnAutoReplay").textContent = "▶ Auto-Play";
+        document.getElementById("btnAutoReplay").textContent = "▶ Replay";
         return;
       }
       viewIndex = 0;
       renderAll();
-      document.getElementById("btnAutoReplay").textContent = "⏸ Stop Replay";
+      document.getElementById("btnAutoReplay").textContent = "⏸ Stop";
       autoReplayTimer = setInterval(() => {
         if (viewIndex < positionTimeline.length - 1) {
           viewIndex++;
@@ -1857,7 +1935,7 @@
         } else {
           clearInterval(autoReplayTimer);
           autoReplayTimer = null;
-          document.getElementById("btnAutoReplay").textContent = "▶ Auto-Play";
+          document.getElementById("btnAutoReplay").textContent = "▶ Replay";
         }
       }, 650);
     };
@@ -1873,7 +1951,6 @@
     };
     document.getElementById("btnTrainStart").onclick = () => {
       gameMode = "Puzzle";
-      document.querySelectorAll(".mode-tab").forEach((el) => el.classList.toggle("active", el.dataset.mode === "Puzzle"));
       startTrainingItem(trainIndex);
     };
     document.getElementById("btnTrainHint").onclick = () => {
@@ -1902,6 +1979,7 @@
       if (np) { try { np.stopServer(); } catch {} }
       document.getElementById("wifiInfo").textContent = "Disconnected from Wi-Fi room.";
       startNewGameState({ mode: "PvAI" });
+      switchAppPage("play");
     };
     const copyInvBtn = document.getElementById("btnCopyWifiInvite");
     if (copyInvBtn) {
@@ -1956,6 +2034,7 @@
       const val = document.getElementById("fenPgnInput").value.trim();
       if (val && val.split("/").length === 8) {
         startNewGameState({ mode: gameMode === "Puzzle" ? "PvAI" : gameMode, fen: val });
+        switchAppPage("play");
       }
     };
     document.getElementById("btnCopyPgn").onclick = () => {
@@ -1966,33 +2045,24 @@
     document.getElementById("btnSavedGames").onclick = openLibraryModal;
     document.getElementById("btnLibraryClose").onclick = () => document.getElementById("libraryModal").classList.add("hidden");
 
-    // Settings Modal
-    document.getElementById("btnSettingsOpen").onclick = () => {
-      document.getElementById("setDifficulty").value = settings.difficulty;
-      document.getElementById("setTimeControl").value = settings.timeControl;
-      document.getElementById("setPlayAs").value = settings.playAs;
-      document.getElementById("setPieceStyle").value = settings.pieceStyle;
-      document.getElementById("setBoardTheme").value = settings.boardTheme;
-      document.getElementById("setUiTheme").value = settings.uiTheme;
-      document.getElementById("btnToggleEvalBar").textContent = `Eval Bar: ${settings.showEvalBar ? "ON" : "OFF"}`;
-      document.getElementById("btnToggleBlindfold").textContent = `Blindfold: ${settings.blindfold ? "ON" : "OFF"}`;
-      document.getElementById("btnToggleAutoFlip").textContent = `PvP Auto-Flip: ${settings.autoFlipPvp ? "ON" : "OFF"}`;
-      document.getElementById("settingsModal").classList.remove("hidden");
-    };
-    document.getElementById("btnSettingsClose").onclick = () => document.getElementById("settingsModal").classList.add("hidden");
+    // Appearance & Settings routed smoothly to Profile Page
+    document.getElementById("btnSettingsOpen").onclick = () => switchAppPage("profile");
     document.getElementById("btnToggleEvalBar").onclick = (e) => {
       settings.showEvalBar = !settings.showEvalBar;
       e.target.textContent = `Eval Bar: ${settings.showEvalBar ? "ON" : "OFF"}`;
       applyThemes();
+      saveSettings();
     };
     document.getElementById("btnToggleBlindfold").onclick = (e) => {
       settings.blindfold = !settings.blindfold;
       e.target.textContent = `Blindfold: ${settings.blindfold ? "ON" : "OFF"}`;
       renderBoard();
+      saveSettings();
     };
     document.getElementById("btnToggleAutoFlip").onclick = (e) => {
       settings.autoFlipPvp = !settings.autoFlipPvp;
       e.target.textContent = `PvP Auto-Flip: ${settings.autoFlipPvp ? "ON" : "OFF"}`;
+      saveSettings();
     };
     document.getElementById("btnApplySettings").onclick = () => {
       const oldTc = settings.timeControl;
@@ -2005,14 +2075,15 @@
       settings.uiTheme = document.getElementById("setUiTheme").value;
       saveSettings();
       applyThemes();
-      document.getElementById("settingsModal").classList.add("hidden");
       if (oldTc !== settings.timeControl) initClocks();
       if (oldPlayAs !== settings.playAs && gameMode === "PvAI" && moveHistory.length === 0) {
         startNewGameState({ mode: "PvAI", fen: initialFen });
-        return;
+      } else {
+        renderAll();
       }
-      renderAll();
+      switchAppPage("play");
     };
+    syncSettingsInputsUi();
   }
 
   function openLibraryModal() {
@@ -2046,7 +2117,10 @@
       btn.onclick = () => {
         const g = games[parseInt(btn.dataset.gidx, 10)];
         document.getElementById("libraryModal").classList.add("hidden");
-        if (g && g.fen) startNewGameState({ mode: "PvAI", fen: g.fen });
+        if (g && g.fen) {
+          startNewGameState({ mode: "PvAI", fen: g.fen });
+          switchAppPage("play");
+        }
       };
     });
     document.getElementById("libraryModal").classList.remove("hidden");
@@ -2104,7 +2178,7 @@
     if (roomParam) {
       document.querySelectorAll(".mode-tab").forEach((x) => x.classList.toggle("active", x.dataset.mode === "WIFI"));
       gameMode = "WIFI";
-      switchPanelTab("wifi");
+      switchAppPage("wifi");
       document.getElementById("wifiRoomInput").value = roomParam;
       renderStatus();
       setTimeout(() => joinWifiRoom(), 200);

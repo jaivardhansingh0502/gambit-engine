@@ -104,9 +104,10 @@ from themes import (
 from ui_analysis import UIAnalysisMixin
 from ui_board import draw_board_piece
 from ui_dialogs import UIDialogsMixin
+from ui_pages import UIPagesMixin
 
 
-class GambitUI(UIAnalysisMixin, UIDialogsMixin):
+class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
 
     def __init__(
         self,
@@ -297,8 +298,13 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.main_frame = tk.Frame(root, bg=self.theme["bg"])
         self.main_frame.pack(fill="both", expand=True)
 
-        self.board_area_frame = tk.Frame(self.main_frame, bg=self.theme["bg"])
-        self.board_area_frame.pack(side="left", fill="both", expand=True, padx=(14, 10), pady=12)
+        self._build_nav_rail(self.main_frame)
+        self.sub_page_frame = tk.Frame(self.main_frame, bg=self.theme["bg"])
+        self.play_page_frame = tk.Frame(self.main_frame, bg=self.theme["bg"])
+        self.play_page_frame.pack(side="left", fill="both", expand=True)
+
+        self.board_area_frame = tk.Frame(self.play_page_frame, bg=self.theme["bg"])
+        self.board_area_frame.pack(side="left", fill="both", expand=True, padx=(10, 8), pady=12)
 
         self.board_eval_bar = tk.Canvas(
             self.board_area_frame,
@@ -319,18 +325,18 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.canvas.pack(side="left", fill="both", expand=True)
 
         self.history_frame = tk.Frame(
-            self.main_frame,
-            width=386,
+            self.play_page_frame,
+            width=364,
             bg=self.theme["sidebar"],
             highlightthickness=1,
             highlightbackground=self.theme["border"]
         )
-        self.history_frame.pack(side="right", fill="y", padx=(0, 14), pady=12)
+        self.history_frame.pack(side="right", fill="y", padx=(0, 12), pady=12)
         self.history_frame.pack_propagate(False)
 
-        # ---- Header & Mode Selector ----
+        # ---- Clean Top Header (Minimal: Brand + Mode Pill + Sound + Modes shortcut) ----
         self.header_frame = tk.Frame(self.history_frame, bg=self.theme["sidebar"])
-        self.header_frame.pack(fill="x", padx=16, pady=(8, 5))
+        self.header_frame.pack(fill="x", padx=14, pady=(10, 4))
 
         self.title_row = tk.Frame(self.header_frame, bg=self.theme["sidebar"])
         self.title_row.pack(fill="x")
@@ -345,85 +351,6 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.title_label.pack(side="left")
 
-        self.fen_button = tk.Button(
-            self.title_row,
-            text="FEN",
-            font=("Segoe UI", 8, "bold"),
-            bg=self.theme["btn_bg"],
-            fg=self.theme["text"],
-            activebackground=self.theme["btn_active"],
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=6,
-            pady=2,
-            cursor="hand2",
-            command=self.prompt_load_fen
-        )
-        self.fen_button.pack(side="right", padx=(3, 0))
-
-        self.pgn_button = tk.Menubutton(
-            self.title_row,
-            text="PGN ▾",
-            font=("Segoe UI", 8, "bold"),
-            bg=self.theme["btn_bg"],
-            fg=self.theme["text"],
-            activebackground=self.theme["btn_active"],
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=6,
-            pady=2,
-            cursor="hand2",
-            direction="below"
-        )
-        self.pgn_menu = tk.Menu(
-            self.pgn_button,
-            tearoff=0,
-            bg=self.theme["card"],
-            fg=self.theme["text"],
-            activebackground=self.theme["accent_blue"],
-            activeforeground="#FFFFFF"
-        )
-        self.pgn_menu.add_command(label="📥 Import PGN...", command=self.prompt_load_pgn)
-        self.pgn_menu.add_command(label="📤 Export PGN...", command=self.export_pgn)
-        self.pgn_button.config(menu=self.pgn_menu)
-        self.pgn_button.pack(side="right", padx=(3, 0))
-
-        self.library_button = tk.Button(
-            self.title_row,
-            text="📚",
-            font=("Segoe UI", 9),
-            bg=self.theme["btn_bg"],
-            fg=self.theme["text"],
-            activebackground=self.theme["btn_active"],
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=5,
-            pady=1,
-            cursor="hand2",
-            command=self.open_game_library
-        )
-        self.library_button.pack(side="right", padx=(3, 0))
-
-        self.mobile_button = tk.Button(
-            self.title_row,
-            text="📱",
-            font=("Segoe UI", 9),
-            bg=self.theme["btn_bg"],
-            fg=self.theme["text"],
-            activebackground=self.theme["btn_active"],
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=5,
-            pady=1,
-            cursor="hand2",
-            command=self.open_mobile_dialog
-        )
-        self.mobile_button.pack(side="right", padx=(3, 0))
-
         self.sound_button = tk.Button(
             self.title_row,
             text="🔊" if self.sound_enabled else "🔇",
@@ -434,21 +361,16 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             activeforeground="#FFFFFF",
             relief="flat",
             bd=0,
-            padx=5,
-            pady=1,
+            padx=6,
+            pady=2,
             cursor="hand2",
             command=self.toggle_sound
         )
-        self.sound_button.pack(side="right", padx=(3, 0))
+        self.sound_button.pack(side="right")
 
-        self.theme_var = tk.StringVar(value=self.board_theme_name)
-        self.sidebar_theme_var = tk.StringVar(value=self.sidebar_theme_name)
-        self.piece_style_var = tk.StringVar(value=self.piece_style)
-        self.show_eval_bar_var = tk.BooleanVar(value=self.show_eval_bar)
-        self.blindfold_var = tk.BooleanVar(value=self.blindfold_mode)
-        self.theme_button = tk.Menubutton(
+        self.quick_modes_btn = tk.Button(
             self.title_row,
-            text="🎨 Theme ▾",
+            text="🏠 Modes",
             font=("Segoe UI", 8, "bold"),
             bg=self.theme["btn_bg"],
             fg=self.theme["text"],
@@ -456,148 +378,25 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             activeforeground="#FFFFFF",
             relief="flat",
             bd=0,
-            padx=6,
+            padx=8,
             pady=2,
             cursor="hand2",
-            direction="below"
+            command=lambda: self.switch_page("home"),
         )
-        self.theme_menu = tk.Menu(
-            self.theme_button,
-            tearoff=0,
-            bg=self.theme["card"],
-            fg=self.theme["text"],
-            activebackground=self.theme["accent_blue"],
-            activeforeground="#FFFFFF"
-        )
-        self.theme_menu.add_command(label="── Board Theme ──", state="disabled")
-        for theme_name in BOARD_THEMES:
-            self.theme_menu.add_radiobutton(
-                label=theme_name,
-                variable=self.theme_var,
-                value=theme_name,
-                command=lambda t=theme_name: self.set_board_theme(t)
-            )
-        self.theme_menu.add_separator()
-        self.theme_menu.add_command(label="── Sidebar Theme ──", state="disabled")
-        for st_name in SIDEBAR_THEMES:
-            self.theme_menu.add_radiobutton(
-                label=st_name,
-                variable=self.sidebar_theme_var,
-                value=st_name,
-                command=lambda t=st_name: self.apply_sidebar_theme(t)
-            )
-        self.theme_menu.add_separator()
-        self.theme_menu.add_command(label="── Piece Style ──", state="disabled")
-        for ps_name in PIECE_STYLES:
-            self.theme_menu.add_radiobutton(
-                label=ps_name,
-                variable=self.piece_style_var,
-                value=ps_name,
-                command=lambda p=ps_name: self.set_piece_style(p)
-            )
-        self.theme_menu.add_separator()
-        self.theme_menu.add_checkbutton(
-            label="Board Eval Bar",
-            variable=self.show_eval_bar_var,
-            command=self.toggle_board_eval_bar
-        )
-        self.theme_menu.add_checkbutton(
-            label="Blindfold Mode (Hide Pieces)",
-            variable=self.blindfold_var,
-            command=self.toggle_blindfold_mode
-        )
-        self.theme_menu.add_separator()
-        self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
-        self.theme_menu.add_command(label="📶 Wi-Fi / LAN / Cable 1v1...", command=self.open_lan_dialog)
-        self.theme_menu.add_command(label="🤖 External UCI Engine...", command=self.open_uci_engine_dialog)
-        self.theme_menu.add_command(label="ℹ About & Check Updates...", command=self.show_about_and_updates)
-        self.theme_button.config(menu=self.theme_menu)
-        self.theme_button.pack(side="right", padx=(0, 0))
+        self.quick_modes_btn.pack(side="right", padx=(0, 5))
 
-        self.mode_row = tk.Frame(self.header_frame, bg=THEME["sidebar"])
-        self.mode_row.pack(fill="x", pady=(1, 5))
+        self.mode_row = tk.Frame(self.header_frame, bg=self.theme["sidebar"])
+        self.mode_row.pack(fill="x", pady=(2, 2))
 
         self.mode_label = tk.Label(
             self.mode_row,
             text=f"Mode: {GAME_MODE_LABELS[self.game_mode]}",
             font=("Segoe UI", 9, "bold"),
-            fg=THEME["accent_soft"],
-            bg=THEME["sidebar"],
+            fg=self.theme["accent_soft"],
+            bg=self.theme["sidebar"],
             anchor="w"
         )
         self.mode_label.pack(side="left", fill="x", expand=True)
-
-        self.wifi_lan_btn = tk.Button(
-            self.mode_row,
-            text="📶 Wi-Fi 1v1",
-            font=("Segoe UI", 8, "bold"),
-            bg=THEME["btn_bg"],
-            fg=THEME["text"],
-            activebackground=THEME["btn_active"],
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=7,
-            pady=2,
-            cursor="hand2",
-            command=self.open_lan_dialog
-        )
-        self.wifi_lan_btn.pack(side="right", padx=(4, 0))
-
-        self.mode_switch_frame = tk.Frame(self.header_frame, bg=THEME["sidebar"])
-        self.mode_switch_frame.pack(fill="x")
-
-        self.pvai_mode_btn = tk.Button(
-            self.mode_switch_frame,
-            text="Player vs AI",
-            font=("Segoe UI", 8, "bold"),
-            relief="flat",
-            bd=0,
-            padx=3,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.select_mode_from_sidebar(MODE_PVAI)
-        )
-        self.pvai_mode_btn.pack(side="left", fill="x", expand=True, padx=(0, 2))
-
-        self.pvp_mode_btn = tk.Button(
-            self.mode_switch_frame,
-            text="Player vs Player",
-            font=("Segoe UI", 8, "bold"),
-            relief="flat",
-            bd=0,
-            padx=3,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.select_mode_from_sidebar(MODE_PVP)
-        )
-        self.pvp_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
-
-        self.aivai_mode_btn = tk.Button(
-            self.mode_switch_frame,
-            text="🤖 AI vs AI",
-            font=("Segoe UI", 8, "bold"),
-            relief="flat",
-            bd=0,
-            padx=3,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.select_mode_from_sidebar(MODE_AIVAI)
-        )
-        self.aivai_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
-
-        self.puzzle_mode_btn = tk.Button(
-            self.mode_switch_frame,
-            text="🧩 Puzzles",
-            font=("Segoe UI", 8, "bold"),
-            relief="flat",
-            bd=0,
-            padx=3,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.select_mode_from_sidebar(MODE_PUZZLE)
-        )
-        self.puzzle_mode_btn.pack(side="left", fill="x", expand=True, padx=(2, 0))
 
         # ---- Clocks Card ----
         self.clock_frame = tk.Frame(
@@ -608,7 +407,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             padx=8,
             pady=5
         )
-        self.clock_frame.pack(fill="x", padx=16, pady=(0, 6))
+        self.clock_frame.pack(fill="x", padx=14, pady=(0, 6))
 
         self.top_clock_box = tk.Frame(self.clock_frame, bg=self.theme["list_bg"], padx=10, pady=3)
         self.top_clock_box.pack(side="left", fill="x", expand=True, padx=(0, 4))
@@ -702,28 +501,29 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.bottom_captured_label.pack(fill="x")
 
-        # ---- Evaluation Card ----
-        self.eval_frame = tk.Frame(
+        # ---- Slim Live Evaluation Strip (Always accessible cleanly) ----
+        self.eval_summary_frame = tk.Frame(
             self.history_frame,
             bg=THEME["card"],
             highlightthickness=1,
             highlightbackground=THEME["border"],
-            padx=12,
-            pady=7
+            padx=10,
+            pady=6
         )
-        self.eval_frame.pack(fill="x", padx=16, pady=(0, 6))
+        self.eval_summary_frame.pack(fill="x", padx=14, pady=(0, 6))
 
-        self.eval_header_row = tk.Frame(self.eval_frame, bg=THEME["card"])
+        self.eval_header_row = tk.Frame(self.eval_summary_frame, bg=THEME["card"])
         self.eval_header_row.pack(fill="x")
 
-        tk.Label(
+        self.eval_headline_label = tk.Label(
             self.eval_header_row,
-            text="POSITION EVALUATION",
-            font=("Segoe UI", 8, "bold"),
-            fg=THEME["muted"],
+            text="Position is equal: 0.0",
+            font=("Segoe UI", 10, "bold"),
+            fg=THEME["text"],
             bg=THEME["card"],
             anchor="w"
-        ).pack(side="left")
+        )
+        self.eval_headline_label.pack(side="left", fill="x", expand=True)
 
         self.eval_live_badge = tk.Label(
             self.eval_header_row,
@@ -736,95 +536,99 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.eval_live_badge.pack(side="right")
 
-        self.eval_headline_label = tk.Label(
-            self.eval_frame,
-            text="Position is equal: 0.0",
-            font=("Segoe UI", 11, "bold"),
-            fg=THEME["text"],
-            bg=THEME["card"],
-            anchor="w"
-        )
-        self.eval_headline_label.pack(fill="x", pady=(2, 4))
-
-        self.eval_bar = tk.Canvas(
-            self.eval_frame,
-            height=9,
-            bg=THEME["list_bg"],
-            highlightthickness=0
-        )
-        self.eval_bar.pack(fill="x", pady=(0, 3))
-        self.eval_bar.bind("<Configure>", lambda _e: self._draw_eval_bar(self.current_eval_score))
-        self.current_material_score = 0
-
         self.eval_graph = tk.Canvas(
-            self.eval_frame,
-            height=22,
+            self.eval_summary_frame,
+            height=20,
             bg=THEME["list_bg"],
             highlightthickness=0,
             cursor="hand2"
         )
-        self.eval_graph.pack(fill="x", pady=(0, 5))
+        self.eval_graph.pack(fill="x", pady=(4, 0))
         self.eval_graph.bind("<Configure>", lambda _e: self._draw_eval_graph())
         self.eval_graph.bind("<Button-1>", self.on_eval_graph_click)
 
-        self.ai_eval_label = tk.Label(
-            self.eval_frame,
-            text="AI Positional Eval (Search AI+): 0.00",
-            font=("Segoe UI", 9, "bold"),
-            fg="#E2E8F0",
-            bg=THEME["card"],
+        # ---- 3-Tab Sidebar Switcher: Moves | Analysis | Setup ----
+        self.sidebar_tab_bar = tk.Frame(self.history_frame, bg=THEME["sidebar"])
+        self.sidebar_tab_bar.pack(fill="x", padx=14, pady=(0, 6))
+
+        self.tab_btn_moves = tk.Button(
+            self.sidebar_tab_bar,
+            text="📜 Moves",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            pady=5,
+            cursor="hand2",
+            command=lambda: self.switch_sidebar_tab("moves"),
+        )
+        self.tab_btn_moves.pack(side="left", fill="x", expand=True, padx=(0, 3))
+
+        self.tab_btn_analysis = tk.Button(
+            self.sidebar_tab_bar,
+            text="📊 Analysis",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            pady=5,
+            cursor="hand2",
+            command=lambda: self.switch_sidebar_tab("analysis"),
+        )
+        self.tab_btn_analysis.pack(side="left", fill="x", expand=True, padx=3)
+
+        self.tab_btn_setup = tk.Button(
+            self.sidebar_tab_bar,
+            text="⚙ Match",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            pady=5,
+            cursor="hand2",
+            command=lambda: self.switch_sidebar_tab("setup"),
+        )
+        self.tab_btn_setup.pack(side="left", fill="x", expand=True, padx=(3, 0))
+
+        self.sidebar_tab_body = tk.Frame(self.history_frame, bg=THEME["sidebar"])
+        self.sidebar_tab_body.pack(fill="both", expand=True)
+
+        # === TAB 1: MOVES (Default, spacious & clean) ===
+        self.tab_moves_frame = tk.Frame(self.sidebar_tab_body, bg=THEME["sidebar"])
+        self.tab_moves_frame.pack(fill="both", expand=True)
+
+        self.opening_row = tk.Frame(self.tab_moves_frame, bg=self.theme["sidebar"])
+        self.opening_row.pack(fill="x", padx=14, pady=(0, 4))
+
+        self.opening_label = tk.Label(
+            self.opening_row,
+            text="Opening: Starting Position",
+            font=("Segoe UI", 8, "bold"),
+            fg=self.theme["accent_soft"],
+            bg=self.theme["sidebar"],
             anchor="w"
         )
-        self.ai_eval_label.pack(fill="x", pady=(0, 1))
+        self.opening_label.pack(side="left", fill="x", expand=True)
 
-        self.engine_eval_label = tk.Label(
-            self.eval_frame,
-            text="C++ Engine Eval (material-only): 0.0",
-            font=("Segoe UI", 8),
-            fg=THEME["muted"],
-            bg=THEME["card"],
-            anchor="w"
+        self.play_from_here_button = tk.Button(
+            self.opening_row,
+            text="▶ Play Here",
+            font=("Segoe UI", 7, "bold"),
+            bg=self.theme["accent_badge_bg"],
+            fg=self.theme["accent_badge_fg"],
+            activebackground=self.theme["accent_blue"],
+            activeforeground="#FFFFFF",
+            disabledforeground=self.theme["disabled_fg"],
+            relief="flat",
+            bd=0,
+            padx=6,
+            pady=1,
+            cursor="hand2",
+            command=self.play_from_here,
+            state="disabled"
         )
-        self.engine_eval_label.pack(fill="x", pady=(0, 4))
+        self.play_from_here_button.pack(side="right", padx=(4, 0))
 
-        self.material_row = tk.Frame(self.eval_frame, bg=THEME["card"])
-        self.material_row.pack(fill="x")
-
-        self.white_material_label = tk.Label(
-            self.material_row,
-            text="W: Q1 R2 B2 N2 P8",
-            font=("Consolas", 8),
-            fg="#F9FAFB",
-            bg=THEME["card"],
-            anchor="w"
-        )
-        self.white_material_label.pack(side="left")
-
-        self.black_material_label = tk.Label(
-            self.material_row,
-            text="B: q1 r2 b2 n2 p8",
-            font=("Consolas", 8),
-            fg="#CBD5E1",
-            bg=THEME["card"],
-            anchor="e"
-        )
-        self.black_material_label.pack(side="right")
-
-        self.material_diff_label = tk.Label(
-            self.eval_frame,
-            text="Material is equal. (0.0 pts)",
-            font=("Segoe UI", 8),
-            fg=THEME["accent_soft"],
-            bg=THEME["card"],
-            anchor="w",
-            justify="left",
-            wraplength=330
-        )
-        self.material_diff_label.pack(fill="x", pady=(3, 0))
-
-        # ---- Bottom Controls (packed bottom-first so always visible!) ----
-        self.action_frame = tk.Frame(self.history_frame, bg=THEME["sidebar"])
-        self.action_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 10))
+        # Bottom controls inside Moves tab (packed bottom-first so always anchored)
+        self.action_frame = tk.Frame(self.tab_moves_frame, bg=THEME["sidebar"])
+        self.action_frame.pack(side="bottom", fill="x", padx=14, pady=(0, 10))
 
         self.resign_button = tk.Button(
             self.action_frame,
@@ -879,8 +683,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.new_game_button.pack(side="left", fill="x", expand=True, padx=(3, 0))
 
-        self.review_frame = tk.Frame(self.history_frame, bg=THEME["sidebar"])
-        self.review_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 5))
+        self.review_frame = tk.Frame(self.tab_moves_frame, bg=THEME["sidebar"])
+        self.review_frame.pack(side="bottom", fill="x", padx=14, pady=(0, 6))
 
         self.back_button = tk.Button(
             self.review_frame,
@@ -893,7 +697,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             disabledforeground="#6B7280",
             relief="flat",
             bd=0,
-            pady=5,
+            pady=6,
             cursor="hand2",
             command=self.step_back,
             state="disabled"
@@ -911,7 +715,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             disabledforeground="#6B7280",
             relief="flat",
             bd=0,
-            pady=5,
+            pady=6,
             cursor="hand2",
             command=self.step_forward,
             state="disabled"
@@ -929,7 +733,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             disabledforeground="#6B7280",
             relief="flat",
             bd=0,
-            pady=5,
+            pady=6,
             cursor="hand2",
             command=self.jump_to_live,
             state="disabled"
@@ -946,7 +750,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             activeforeground="#FFFFFF",
             relief="flat",
             bd=0,
-            pady=5,
+            pady=6,
             cursor="hand2",
             command=self.flip_board
         )
@@ -963,18 +767,221 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             disabledforeground="#6B7280",
             relief="flat",
             bd=0,
-            pady=5,
+            pady=6,
             cursor="hand2",
             command=self.request_hint,
             state="disabled"
         )
         self.hint_button.pack(side="left", fill="x", expand=True, padx=(3, 0))
 
-        self.settings_frame = tk.Frame(self.history_frame, bg=THEME["sidebar"])
-        self.settings_frame.pack(side="bottom", fill="x", padx=16, pady=(0, 5))
+        self.history_list_frame = tk.Frame(
+            self.tab_moves_frame,
+            bg=THEME["list_bg"],
+            highlightthickness=1,
+            highlightbackground=THEME["border"]
+        )
+        self.history_list_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        self.history_scroll = tk.Scrollbar(self.history_list_frame)
+        self.history_scroll.pack(side="right", fill="y")
+
+        self.history_list = tk.Listbox(
+            self.history_list_frame,
+            height=6,
+            font=("Consolas", 11),
+            bg=THEME["list_bg"],
+            fg=THEME["text"],
+            selectbackground=THEME["accent_blue"],
+            selectforeground="#FFFFFF",
+            borderwidth=0,
+            highlightthickness=0,
+            yscrollcommand=self.history_scroll.set
+        )
+        self.history_list.pack(side="left", fill="both", expand=True, padx=6, pady=4)
+        self.history_scroll.config(command=self.history_list.yview)
+
+        # === TAB 2: ANALYSIS (Full Eval Breakdown + Review + What-If) ===
+        self.tab_analysis_frame = tk.Frame(self.sidebar_tab_body, bg=THEME["sidebar"])
+
+        self.eval_frame = tk.Frame(
+            self.tab_analysis_frame,
+            bg=THEME["card"],
+            highlightthickness=1,
+            highlightbackground=THEME["border"],
+            padx=12,
+            pady=10
+        )
+        self.eval_frame.pack(fill="x", padx=14, pady=(0, 10))
+
+        self.eval_detail_title = tk.Label(
+            self.eval_frame,
+            text="POSITION & MATERIAL BREAKDOWN",
+            font=("Segoe UI", 8, "bold"),
+            fg=THEME["muted"],
+            bg=THEME["card"],
+            anchor="w"
+        )
+        self.eval_detail_title.pack(fill="x", pady=(0, 6))
+
+        self.eval_bar = tk.Canvas(
+            self.eval_frame,
+            height=11,
+            bg=THEME["list_bg"],
+            highlightthickness=0
+        )
+        self.eval_bar.pack(fill="x", pady=(0, 8))
+        self.eval_bar.bind("<Configure>", lambda _e: self._draw_eval_bar(self.current_eval_score))
+        self.current_material_score = 0
+
+        self.ai_eval_label = tk.Label(
+            self.eval_frame,
+            text="AI Positional Eval (Search AI+): 0.00",
+            font=("Segoe UI", 9, "bold"),
+            fg="#E2E8F0",
+            bg=THEME["card"],
+            anchor="w"
+        )
+        self.ai_eval_label.pack(fill="x", pady=(0, 2))
+
+        self.engine_eval_label = tk.Label(
+            self.eval_frame,
+            text="C++ Engine Eval (material-only): 0.0",
+            font=("Segoe UI", 8),
+            fg=THEME["muted"],
+            bg=THEME["card"],
+            anchor="w"
+        )
+        self.engine_eval_label.pack(fill="x", pady=(0, 6))
+
+        self.material_row = tk.Frame(self.eval_frame, bg=THEME["card"])
+        self.material_row.pack(fill="x")
+
+        self.white_material_label = tk.Label(
+            self.material_row,
+            text="W: Q1 R2 B2 N2 P8",
+            font=("Consolas", 8),
+            fg="#F9FAFB",
+            bg=THEME["card"],
+            anchor="w"
+        )
+        self.white_material_label.pack(side="left")
+
+        self.black_material_label = tk.Label(
+            self.material_row,
+            text="B: q1 r2 b2 n2 p8",
+            font=("Consolas", 8),
+            fg="#CBD5E1",
+            bg=THEME["card"],
+            anchor="e"
+        )
+        self.black_material_label.pack(side="right")
+
+        self.material_diff_label = tk.Label(
+            self.eval_frame,
+            text="Material is equal. (0.0 pts)",
+            font=("Segoe UI", 8),
+            fg=THEME["accent_soft"],
+            bg=THEME["card"],
+            anchor="w",
+            justify="left",
+            wraplength=310
+        )
+        self.material_diff_label.pack(fill="x", pady=(4, 0))
+
+        self.history_header_frame = tk.Frame(self.tab_analysis_frame, bg=THEME["sidebar"])
+        self.history_header_frame.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.history_title = tk.Label(
+            self.history_header_frame,
+            text="Tools:",
+            font=("Segoe UI", 9, "bold"),
+            fg=THEME["muted"],
+            bg=THEME["sidebar"],
+            anchor="w"
+        )
+        self.history_title.pack(side="left")
+
+        self.review_game_button = tk.Button(
+            self.history_header_frame,
+            text="🔍 Review",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
+            fg=THEME["accent_badge_fg"],
+            activebackground=THEME["btn_active"],
+            activeforeground="#99F6E4",
+            disabledforeground="#6B7280",
+            relief="flat",
+            bd=0,
+            padx=8,
+            pady=5,
+            cursor="hand2",
+            command=self.review_game,
+            state="disabled"
+        )
+        self.review_game_button.pack(side="right", padx=(4, 0))
+
+        self.autoplay_button = tk.Button(
+            self.history_header_frame,
+            text="▶ Auto",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=THEME["btn_active"],
+            activeforeground="#FFFFFF",
+            disabledforeground=self.theme["disabled_fg"],
+            relief="flat",
+            bd=0,
+            padx=8,
+            pady=5,
+            cursor="hand2",
+            command=self.toggle_autoplay,
+            state="disabled"
+        )
+        self.autoplay_button.pack(side="right")
+
+        self.whatif_button = tk.Button(
+            self.history_header_frame,
+            text="🌿 What-If",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=THEME["btn_active"],
+            activeforeground="#FFFFFF",
+            disabledforeground=self.theme["disabled_fg"],
+            relief="flat",
+            bd=0,
+            padx=7,
+            pady=5,
+            cursor="hand2",
+            command=self.toggle_variation_mode,
+            state="disabled"
+        )
+        self.whatif_button.pack(side="right", padx=(0, 4))
+
+        self.library_button = tk.Button(
+            self.tab_analysis_frame,
+            text="📚 Open Saved Games & Elo Stats",
+            font=("Segoe UI", 9, "bold"),
+            bg=self.theme["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=self.theme["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            pady=7,
+            cursor="hand2",
+            command=self.open_game_library
+        )
+        self.library_button.pack(fill="x", padx=14, pady=(0, 8))
+
+        # === TAB 3: MATCH SETUP (Time, Side, AI Bots, Mode & Quick Utilities) ===
+        self.tab_setup_frame = tk.Frame(self.sidebar_tab_body, bg=THEME["sidebar"])
+
+        self.settings_frame = tk.Frame(self.tab_setup_frame, bg=THEME["sidebar"])
+        self.settings_frame.pack(fill="x", padx=14, pady=(0, 10))
 
         self.options_row = tk.Frame(self.settings_frame, bg=THEME["sidebar"])
-        self.options_row.pack(fill="x", pady=(0, 4))
+        self.options_row.pack(fill="x", pady=(0, 6))
 
         tk.Label(
             self.options_row,
@@ -1052,7 +1059,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
         tk.Label(
             self.difficulty_frame,
-            text="AI Level:",
+            text="AI Bot:",
             font=("Segoe UI", 9, "bold"),
             fg=THEME["text"],
             bg=THEME["sidebar"]
@@ -1083,134 +1090,219 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         )
         self.difficulty_menu.pack(side="right", fill="x", expand=True, padx=(8, 0))
 
-        # ---- Move History & Opening / Review Header ----
-        self.history_header_frame = tk.Frame(self.history_frame, bg=THEME["sidebar"])
-        self.history_header_frame.pack(fill="x", padx=16, pady=(0, 2))
+        self.mode_switch_frame = tk.Frame(self.tab_setup_frame, bg=THEME["sidebar"])
+        self.mode_switch_frame.pack(fill="x", padx=14, pady=(0, 8))
 
-        self.history_title = tk.Label(
-            self.history_header_frame,
-            text="Move History",
-            font=("Segoe UI", 10, "bold"),
-            fg=THEME["muted"],
-            bg=THEME["sidebar"],
-            anchor="w"
-        )
-        self.history_title.pack(side="left")
-
-        self.review_game_button = tk.Button(
-            self.history_header_frame,
-            text="🔍 Review",
+        self.pvai_mode_btn = tk.Button(
+            self.mode_switch_frame,
+            text="Player vs AI",
             font=("Segoe UI", 8, "bold"),
-            bg=THEME["btn_bg"],
-            fg=THEME["accent_badge_fg"],
-            activebackground=THEME["btn_active"],
-            activeforeground="#99F6E4",
-            disabledforeground="#6B7280",
             relief="flat",
             bd=0,
-            padx=6,
-            pady=1,
+            padx=3,
+            pady=6,
             cursor="hand2",
-            command=self.review_game,
-            state="disabled"
+            command=lambda: self.select_mode_from_sidebar(MODE_PVAI)
         )
-        self.review_game_button.pack(side="right", padx=(3, 0))
+        self.pvai_mode_btn.pack(side="left", fill="x", expand=True, padx=(0, 2))
 
-        self.autoplay_button = tk.Button(
-            self.history_header_frame,
-            text="▶ Auto",
+        self.pvp_mode_btn = tk.Button(
+            self.mode_switch_frame,
+            text="Player vs Player",
             font=("Segoe UI", 8, "bold"),
-            bg=THEME["btn_bg"],
+            relief="flat",
+            bd=0,
+            padx=3,
+            pady=6,
+            cursor="hand2",
+            command=lambda: self.select_mode_from_sidebar(MODE_PVP)
+        )
+        self.pvp_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
+
+        self.aivai_mode_btn = tk.Button(
+            self.mode_switch_frame,
+            text="🤖 AI vs AI",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            padx=3,
+            pady=6,
+            cursor="hand2",
+            command=lambda: self.select_mode_from_sidebar(MODE_AIVAI)
+        )
+        self.aivai_mode_btn.pack(side="left", fill="x", expand=True, padx=2)
+
+        self.puzzle_mode_btn = tk.Button(
+            self.mode_switch_frame,
+            text="🧩 Puzzles",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            bd=0,
+            padx=3,
+            pady=6,
+            cursor="hand2",
+            command=lambda: self.select_mode_from_sidebar(MODE_PUZZLE)
+        )
+        self.puzzle_mode_btn.pack(side="left", fill="x", expand=True, padx=(2, 0))
+
+        self.setup_tools_row = tk.Frame(self.tab_setup_frame, bg=THEME["sidebar"])
+        self.setup_tools_row.pack(fill="x", padx=14, pady=(0, 6))
+
+        self.fen_button = tk.Button(
+            self.setup_tools_row,
+            text="FEN",
+            font=("Segoe UI", 8, "bold"),
+            bg=self.theme["btn_bg"],
             fg=self.theme["text"],
-            activebackground=THEME["btn_active"],
+            activebackground=self.theme["btn_active"],
             activeforeground="#FFFFFF",
-            disabledforeground=self.theme["disabled_fg"],
             relief="flat",
             bd=0,
-            padx=6,
-            pady=1,
+            padx=8,
+            pady=5,
             cursor="hand2",
-            command=self.toggle_autoplay,
-            state="disabled"
+            command=self.prompt_load_fen
         )
-        self.autoplay_button.pack(side="right")
+        self.fen_button.pack(side="left", fill="x", expand=True, padx=(0, 3))
 
-        self.whatif_button = tk.Button(
-            self.history_header_frame,
-            text="🌿 What-If",
+        self.pgn_button = tk.Menubutton(
+            self.setup_tools_row,
+            text="PGN ▾",
             font=("Segoe UI", 8, "bold"),
-            bg=THEME["btn_bg"],
+            bg=self.theme["btn_bg"],
             fg=self.theme["text"],
-            activebackground=THEME["btn_active"],
+            activebackground=self.theme["btn_active"],
             activeforeground="#FFFFFF",
-            disabledforeground=self.theme["disabled_fg"],
             relief="flat",
             bd=0,
-            padx=5,
-            pady=1,
+            padx=8,
+            pady=5,
             cursor="hand2",
-            command=self.toggle_variation_mode,
-            state="disabled"
+            direction="below"
         )
-        self.whatif_button.pack(side="right", padx=(0, 3))
-
-        self.opening_row = tk.Frame(self.history_frame, bg=self.theme["sidebar"])
-        self.opening_row.pack(fill="x", padx=16, pady=(0, 4))
-
-        self.opening_label = tk.Label(
-            self.opening_row,
-            text="Opening: Starting Position",
-            font=("Segoe UI", 8, "bold"),
-            fg=self.theme["accent_soft"],
-            bg=self.theme["sidebar"],
-            anchor="w"
-        )
-        self.opening_label.pack(side="left", fill="x", expand=True)
-
-        self.play_from_here_button = tk.Button(
-            self.opening_row,
-            text="▶ Play Here",
-            font=("Segoe UI", 7, "bold"),
-            bg=self.theme["accent_badge_bg"],
-            fg=self.theme["accent_badge_fg"],
+        self.pgn_menu = tk.Menu(
+            self.pgn_button,
+            tearoff=0,
+            bg=self.theme["card"],
+            fg=self.theme["text"],
             activebackground=self.theme["accent_blue"],
+            activeforeground="#FFFFFF"
+        )
+        self.pgn_menu.add_command(label="📥 Import PGN...", command=self.prompt_load_pgn)
+        self.pgn_menu.add_command(label="📤 Export PGN...", command=self.export_pgn)
+        self.pgn_button.config(menu=self.pgn_menu)
+        self.pgn_button.pack(side="left", fill="x", expand=True, padx=3)
+
+        self.theme_var = tk.StringVar(value=self.board_theme_name)
+        self.sidebar_theme_var = tk.StringVar(value=self.sidebar_theme_name)
+        self.piece_style_var = tk.StringVar(value=self.piece_style)
+        self.show_eval_bar_var = tk.BooleanVar(value=self.show_eval_bar)
+        self.blindfold_var = tk.BooleanVar(value=self.blindfold_mode)
+        self.theme_button = tk.Menubutton(
+            self.setup_tools_row,
+            text="🎨 Theme ▾",
+            font=("Segoe UI", 8, "bold"),
+            bg=self.theme["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=self.theme["btn_active"],
             activeforeground="#FFFFFF",
-            disabledforeground=self.theme["disabled_fg"],
             relief="flat",
             bd=0,
-            padx=6,
-            pady=1,
+            padx=8,
+            pady=5,
             cursor="hand2",
-            command=self.play_from_here,
-            state="disabled"
+            direction="below"
         )
-        self.play_from_here_button.pack(side="right", padx=(4, 0))
-
-        self.history_list_frame = tk.Frame(
-            self.history_frame,
-            bg=THEME["list_bg"],
-            highlightthickness=1,
-            highlightbackground=THEME["border"]
+        self.theme_menu = tk.Menu(
+            self.theme_button,
+            tearoff=0,
+            bg=self.theme["card"],
+            fg=self.theme["text"],
+            activebackground=self.theme["accent_blue"],
+            activeforeground="#FFFFFF"
         )
-        self.history_list_frame.pack(fill="both", expand=True, padx=16, pady=(0, 6))
+        self.theme_menu.add_command(label="── Board Theme ──", state="disabled")
+        for theme_name in BOARD_THEMES:
+            self.theme_menu.add_radiobutton(
+                label=theme_name,
+                variable=self.theme_var,
+                value=theme_name,
+                command=lambda t=theme_name: self.set_board_theme(t)
+            )
+        self.theme_menu.add_separator()
+        self.theme_menu.add_command(label="── Sidebar Theme ──", state="disabled")
+        for st_name in SIDEBAR_THEMES:
+            self.theme_menu.add_radiobutton(
+                label=st_name,
+                variable=self.sidebar_theme_var,
+                value=st_name,
+                command=lambda t=st_name: self.apply_sidebar_theme(t)
+            )
+        self.theme_menu.add_separator()
+        self.theme_menu.add_command(label="── Piece Style ──", state="disabled")
+        for ps_name in PIECE_STYLES:
+            self.theme_menu.add_radiobutton(
+                label=ps_name,
+                variable=self.piece_style_var,
+                value=ps_name,
+                command=lambda p=ps_name: self.set_piece_style(p)
+            )
+        self.theme_menu.add_separator()
+        self.theme_menu.add_checkbutton(
+            label="Board Eval Bar",
+            variable=self.show_eval_bar_var,
+            command=self.toggle_board_eval_bar
+        )
+        self.theme_menu.add_checkbutton(
+            label="Blindfold Mode (Hide Pieces)",
+            variable=self.blindfold_var,
+            command=self.toggle_blindfold_mode
+        )
+        self.theme_menu.add_separator()
+        self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
+        self.theme_menu.add_command(label="📶 Wi-Fi / LAN / Cable 1v1...", command=self.open_lan_dialog)
+        self.theme_menu.add_command(label="🤖 External UCI Engine...", command=self.open_uci_engine_dialog)
+        self.theme_menu.add_command(label="ℹ About & Check Updates...", command=self.show_about_and_updates)
+        self.theme_button.config(menu=self.theme_menu)
+        self.theme_button.pack(side="left", fill="x", expand=True, padx=(3, 0))
 
-        self.history_scroll = tk.Scrollbar(self.history_list_frame)
-        self.history_scroll.pack(side="right", fill="y")
+        self.setup_net_row = tk.Frame(self.tab_setup_frame, bg=THEME["sidebar"])
+        self.setup_net_row.pack(fill="x", padx=14, pady=(0, 6))
 
-        self.history_list = tk.Listbox(
-            self.history_list_frame,
-            height=3,
-            font=("Consolas", 11),
-            bg=THEME["list_bg"],
+        self.wifi_lan_btn = tk.Button(
+            self.setup_net_row,
+            text="📶 Wi-Fi / QR 1v1",
+            font=("Segoe UI", 8, "bold"),
+            bg=THEME["btn_bg"],
             fg=THEME["text"],
-            selectbackground=THEME["accent_blue"],
-            selectforeground="#FFFFFF",
-            borderwidth=0,
-            highlightthickness=0,
-            yscrollcommand=self.history_scroll.set
+            activebackground=THEME["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            pady=6,
+            cursor="hand2",
+            command=self.open_lan_dialog
         )
-        self.history_list.pack(side="left", fill="both", expand=True, padx=6, pady=3)
-        self.history_scroll.config(command=self.history_list.yview)
+        self.wifi_lan_btn.pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+        self.mobile_button = tk.Button(
+            self.setup_net_row,
+            text="📱 Mobile App + QR",
+            font=("Segoe UI", 8, "bold"),
+            bg=self.theme["btn_bg"],
+            fg=self.theme["text"],
+            activebackground=self.theme["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            pady=6,
+            cursor="hand2",
+            command=self.open_mobile_dialog
+        )
+        self.mobile_button.pack(side="left", fill="x", expand=True, padx=(4, 0))
+
+        self.active_sidebar_tab = "moves"
+        self.switch_sidebar_tab("moves")
 
         self.canvas.bind("<Configure>", self.on_resize)
         self.canvas.bind("<ButtonPress-1>", self.on_mouse_down)
@@ -2940,6 +3032,38 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self._save_preferences()
         self.draw_board()
 
+    def _refresh_sidebar_tabs(self):
+        if not hasattr(self, "tab_btn_moves"):
+            return
+        t = self.theme
+        active = getattr(self, "active_sidebar_tab", "moves")
+        mapping = (
+            ("moves", self.tab_btn_moves),
+            ("analysis", self.tab_btn_analysis),
+            ("setup", self.tab_btn_setup),
+        )
+        for name, btn in mapping:
+            if name == active:
+                btn.configure(bg=t["accent_blue"], fg="#FFFFFF", activebackground=t["accent_primary_hover"])
+            else:
+                btn.configure(bg=t["btn_bg"], fg=t["muted"], activebackground=t["btn_active"])
+
+    def switch_sidebar_tab(self, tab_name):
+        if tab_name not in ("moves", "analysis", "setup"):
+            return
+        self.active_sidebar_tab = tab_name
+        for f in (self.tab_moves_frame, self.tab_analysis_frame, self.tab_setup_frame):
+            f.pack_forget()
+        target = {
+            "moves": self.tab_moves_frame,
+            "analysis": self.tab_analysis_frame,
+            "setup": self.tab_setup_frame,
+        }[tab_name]
+        target.pack(fill="both", expand=True)
+        self._refresh_sidebar_tabs()
+        if tab_name == "analysis" and not self.closing:
+            self.root.after(15, lambda: self._draw_eval_bar(self.current_eval_score))
+
     def apply_sidebar_theme(self, theme_name, save=True):
         if theme_name not in SIDEBAR_THEMES:
             return
@@ -2951,6 +3075,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         t = self.theme
         self.root.configure(bg=t["bg"])
         self.main_frame.configure(bg=t["bg"])
+        self.play_page_frame.configure(bg=t["bg"])
+        self.sub_page_frame.configure(bg=t["bg"])
         self.board_area_frame.configure(bg=t["bg"])
         self.canvas.configure(bg=t["bg"])
         self.board_eval_bar.configure(bg=t["list_bg"], highlightbackground=t["border"])
@@ -2960,7 +3086,14 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             self.header_frame,
             self.title_row,
             self.mode_row,
+            self.sidebar_tab_bar,
+            self.sidebar_tab_body,
+            self.tab_moves_frame,
+            self.tab_analysis_frame,
+            self.tab_setup_frame,
             self.mode_switch_frame,
+            self.setup_tools_row,
+            self.setup_net_row,
             self.action_frame,
             self.review_frame,
             self.settings_frame,
@@ -2980,11 +3113,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.opening_label.configure(bg=t["sidebar"], fg=t["accent_soft"])
 
         self.clock_frame.configure(bg=t["card"], highlightbackground=t["border"])
+        self.eval_summary_frame.configure(bg=t["card"], highlightbackground=t["border"])
         self.eval_frame.configure(bg=t["card"], highlightbackground=t["border"])
         self.eval_header_row.configure(bg=t["card"])
-        for w in self.eval_header_row.winfo_children():
-            if w is not self.eval_live_badge:
-                w.configure(bg=t["card"], fg=t["muted"])
+        self.eval_detail_title.configure(bg=t["card"], fg=t["muted"])
         self.eval_live_badge.configure(bg=t["accent_badge_bg"], fg=t["accent_badge_fg"])
         self.eval_headline_label.configure(bg=t["card"])
         self.eval_bar.configure(bg=t["list_bg"])
@@ -3009,6 +3141,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.history_list.configure(bg=t["list_bg"], fg=t["text"], selectbackground=t["accent_blue"])
 
         for btn in (
+            self.quick_modes_btn,
             self.fen_button,
             self.pgn_button,
             self.library_button,
@@ -3057,8 +3190,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         for menu_obj in (self.pgn_menu, self.theme_menu):
             menu_obj.configure(bg=t["card"], fg=t["text"], activebackground=t["accent_blue"])
 
+        self._refresh_sidebar_tabs()
         self._refresh_mode_buttons()
         self._refresh_clocks()
+        self._theme_pages()
         if self.board:
             self.update_evaluation_panel(self.board)
         self._draw_eval_graph()

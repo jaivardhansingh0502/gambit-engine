@@ -119,6 +119,7 @@ def package_app(target_os, skip_compile=False, universal_mac=True):
         "ui_analysis",
         "ui_board",
         "ui_dialogs",
+        "ui_pages",
     ):
         pyi_cmd.extend(["--hidden-import", module_name])
 
