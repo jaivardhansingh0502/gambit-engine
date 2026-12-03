@@ -47,17 +47,21 @@
   ];
 
   const BOARD_THEMES = {
-    "Classic Green": { light: "#EEEED2", dark: "#769656", selected: "#F6F669", lastLight: "#F5F682", lastDark: "#BACA44", check: "#E05252", dotLight: "#7B9361", dotDark: "#4A6B35" },
-    "Walnut Wood": { light: "#F0D9B5", dark: "#B58863", selected: "#F6E58D", lastLight: "#E6D27A", lastDark: "#C2A14D", check: "#E05252", dotLight: "#A58A68", dotDark: "#7B573B" },
-    "Slate Blue": { light: "#DEE3E6", dark: "#8CA2AD", selected: "#93C5FD", lastLight: "#BAE6FD", lastDark: "#6B9EC2", check: "#E05252", dotLight: "#7690A0", dotDark: "#526B7A" },
-    "Tournament Charcoal": { light: "#DCDCDC", dark: "#6E7887", selected: "#FDE047", lastLight: "#E5E79D", lastDark: "#9CA85E", check: "#E05252", dotLight: "#848C98", dotDark: "#4B5563" },
+    "Classic Green": { light: "#EEEED5", dark: "#739552", selected: "#F6F669", lastLight: "#F5F682", lastDark: "#BACA44", check: "#E04F5F", dotLight: "#7B9361", dotDark: "#4A6B35" },
+    "Walnut Wood": { light: "#F2DCB8", dark: "#B2825A", selected: "#FDE68A", lastLight: "#EAD57B", lastDark: "#C69F4B", check: "#E04F5F", dotLight: "#A58A68", dotDark: "#7B573B" },
+    "Emerald Marble": { light: "#ECFDF5", dark: "#3E7B63", selected: "#FACC15", lastLight: "#D9F99D", lastDark: "#65A36A", check: "#E11D48", dotLight: "#6EA38B", dotDark: "#285945" },
+    "Cherry Mahogany": { light: "#F7E3C6", dark: "#8C3B2B", selected: "#FDE047", lastLight: "#F0D18A", lastDark: "#B55D3C", check: "#FB7185", dotLight: "#AD7560", dotDark: "#62251A" },
+    "Slate Blue": { light: "#E2E8F0", dark: "#7C97A8", selected: "#93C5FD", lastLight: "#BAE6FD", lastDark: "#5F92B8", check: "#E04F5F", dotLight: "#7690A0", dotDark: "#4B6576" },
+    "Tournament Charcoal": { light: "#E4E6EB", dark: "#5F6B7A", selected: "#FDE047", lastLight: "#E5E79D", lastDark: "#9CA85E", check: "#E04F5F", dotLight: "#848C98", dotDark: "#434E5C" },
   };
 
   const UI_THEMES = {
-    "Obsidian Emerald": { bg: "#0D1012", surface: "#15191D", card: "#1D2329", border: "#2B333C", text: "#F3F4F6", muted: "#9CA3AF", accent: "#0D9488", accentSoft: "#5EEAD4", btn: "#262D35" },
-    "Midnight Indigo": { bg: "#0F1219", surface: "#171B26", card: "#202636", border: "#303952", text: "#F3F4F6", muted: "#9CA3AF", accent: "#2563EB", accentSoft: "#93C5FD", btn: "#2A3144" },
-    "Warm Espresso": { bg: "#120E0C", surface: "#1C1613", card: "#261F1B", border: "#3B302A", text: "#F5F5F4", muted: "#A8A29E", accent: "#D97706", accentSoft: "#FCD34D", btn: "#322823" },
-    "Arctic Light": { bg: "#E2E8F0", surface: "#F1F5F9", card: "#FFFFFF", border: "#CBD5E1", text: "#0F172A", muted: "#475569", accent: "#0D9488", accentSoft: "#0F766E", btn: "#E2E8F0" },
+    "Obsidian Emerald": { bg: "#080C10", surface: "#10161D", card: "#17202A", border: "#253242", text: "#F1F5F9", muted: "#94A3B8", accent: "#10B981", accentSoft: "#34D399", btn: "#1F2A36" },
+    "Midnight Indigo": { bg: "#0A0E1A", surface: "#11182A", card: "#1A233B", border: "#2B3A5C", text: "#F1F5F9", muted: "#94A3B8", accent: "#3B82F6", accentSoft: "#93C5FD", btn: "#232E4B" },
+    "Royal Amethyst": { bg: "#0D0916", surface: "#151024", card: "#201836", border: "#362859", text: "#F5F3FF", muted: "#A78BFA", accent: "#8B5CF6", accentSoft: "#DDD6FE", btn: "#2A2045" },
+    "Warm Espresso": { bg: "#110C09", surface: "#1A130F", card: "#251C16", border: "#3F3026", text: "#FAF5F0", muted: "#B8A89A", accent: "#F59E0B", accentSoft: "#FDE68A", btn: "#32261E" },
+    "Sunset Crimson": { bg: "#120A0E", surface: "#1C1016", card: "#271720", border: "#422735", text: "#FFF1F2", muted: "#FDA4AF", accent: "#E11D48", accentSoft: "#FDA4AF", btn: "#331F2A" },
+    "Arctic Light": { bg: "#E2E8F0", surface: "#F8FAFC", card: "#FFFFFF", border: "#DCE4EE", text: "#0F172A", muted: "#475569", accent: "#0D9488", accentSoft: "#0F766E", btn: "#E2E8F0" },
   };
 
   globalScope.GambitData = {

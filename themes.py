@@ -1,5 +1,7 @@
 """Themes, constants, and pure helper functions for Gambit Chess UI."""
 
+import math
+
 from chess_utils import DEFAULT_TIME_CONTROLS
 
 GAME_OVER_STATUSES = (
@@ -99,94 +101,147 @@ def get_bot_profile(difficulty_name):
 
 PIECE_STYLES = (
     "Vector Staunton",
+    "3D Sculpted",
     "Modern Minimal",
     "Classic Unicode",
 )
 
 SIDEBAR_THEMES = {
     "Obsidian Emerald": {
-        "bg": "#0D1012",
-        "sidebar": "#15191D",
-        "card": "#1D2329",
-        "border": "#2B333C",
-        "text": "#F3F4F6",
-        "muted": "#9CA3AF",
-        "accent_blue": "#0D9488",
-        "accent_primary_hover": "#0F766E",
-        "accent_soft": "#5EEAD4",
-        "accent_badge_bg": "#113832",
-        "accent_badge_fg": "#2DD4BF",
+        "bg": "#080C10",
+        "sidebar": "#10161D",
+        "card": "#17202A",
+        "border": "#253242",
+        "text": "#F1F5F9",
+        "muted": "#94A3B8",
+        "accent_blue": "#10B981",
+        "accent_primary_hover": "#059669",
+        "accent_soft": "#34D399",
+        "accent_badge_bg": "#0E332B",
+        "accent_badge_fg": "#34D399",
         "accent_green": "#059669",
-        "accent_red": "#DC2626",
-        "btn_bg": "#262D35",
-        "btn_active": "#323B46",
-        "list_bg": "#101417",
-        "graph_top": "#1B2228",
-        "graph_bottom": "#0F1316",
+        "accent_red": "#EF4444",
+        "btn_bg": "#1F2A36",
+        "btn_active": "#2B3A4B",
+        "list_bg": "#0C1117",
+        "graph_top": "#162428",
+        "graph_bottom": "#0B1115",
         "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
-        "headline_equal": "#E5E7EB",
+        "headline_black": "#FB7185",
+        "headline_equal": "#E2E8F0",
         "ai_eval_fg": "#E2E8F0",
         "mat_black_fg": "#CBD5E1",
-        "disabled_fg": "#6B7280",
+        "disabled_fg": "#64748B",
     },
     "Midnight Indigo": {
-        "bg": "#0F1219",
-        "sidebar": "#171B26",
-        "card": "#202636",
-        "border": "#303952",
-        "text": "#F3F4F6",
-        "muted": "#9CA3AF",
-        "accent_blue": "#2563EB",
-        "accent_primary_hover": "#1D4ED8",
+        "bg": "#0A0E1A",
+        "sidebar": "#11182A",
+        "card": "#1A233B",
+        "border": "#2B3A5C",
+        "text": "#F1F5F9",
+        "muted": "#94A3B8",
+        "accent_blue": "#3B82F6",
+        "accent_primary_hover": "#2563EB",
         "accent_soft": "#93C5FD",
-        "accent_badge_bg": "#1E3A5F",
+        "accent_badge_bg": "#172E52",
         "accent_badge_fg": "#60A5FA",
-        "accent_green": "#059669",
-        "accent_red": "#DC2626",
-        "btn_bg": "#2A3144",
-        "btn_active": "#38415A",
-        "list_bg": "#121620",
-        "graph_top": "#1E293B",
-        "graph_bottom": "#0F172A",
+        "accent_green": "#10B981",
+        "accent_red": "#EF4444",
+        "btn_bg": "#232E4B",
+        "btn_active": "#314068",
+        "list_bg": "#0D1322",
+        "graph_top": "#1B2947",
+        "graph_bottom": "#0C1428",
         "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
-        "headline_equal": "#E5E7EB",
+        "headline_black": "#FB7185",
+        "headline_equal": "#E2E8F0",
         "ai_eval_fg": "#E2E8F0",
         "mat_black_fg": "#CBD5E1",
-        "disabled_fg": "#6B7280",
+        "disabled_fg": "#64748B",
+    },
+    "Royal Amethyst": {
+        "bg": "#0D0916",
+        "sidebar": "#151024",
+        "card": "#201836",
+        "border": "#362859",
+        "text": "#F5F3FF",
+        "muted": "#A78BFA",
+        "accent_blue": "#8B5CF6",
+        "accent_primary_hover": "#7C3AED",
+        "accent_soft": "#DDD6FE",
+        "accent_badge_bg": "#2E1A59",
+        "accent_badge_fg": "#C4B5FD",
+        "accent_green": "#10B981",
+        "accent_red": "#F43F5E",
+        "btn_bg": "#2A2045",
+        "btn_active": "#392C5E",
+        "list_bg": "#100B1C",
+        "graph_top": "#281D46",
+        "graph_bottom": "#110B1F",
+        "headline_white": "#4ADE80",
+        "headline_black": "#FB7185",
+        "headline_equal": "#EDE9FE",
+        "ai_eval_fg": "#EDE9FE",
+        "mat_black_fg": "#DDD6FE",
+        "disabled_fg": "#6D5E96",
     },
     "Warm Espresso": {
-        "bg": "#120E0C",
-        "sidebar": "#1C1613",
-        "card": "#261F1B",
-        "border": "#3B302A",
-        "text": "#F5F5F4",
-        "muted": "#A8A29E",
-        "accent_blue": "#D97706",
-        "accent_primary_hover": "#B45309",
-        "accent_soft": "#FCD34D",
-        "accent_badge_bg": "#45270A",
+        "bg": "#110C09",
+        "sidebar": "#1A130F",
+        "card": "#251C16",
+        "border": "#3F3026",
+        "text": "#FAF5F0",
+        "muted": "#B8A89A",
+        "accent_blue": "#F59E0B",
+        "accent_primary_hover": "#D97706",
+        "accent_soft": "#FDE68A",
+        "accent_badge_bg": "#472A09",
         "accent_badge_fg": "#FBBF24",
-        "accent_green": "#15803D",
-        "accent_red": "#DC2626",
-        "btn_bg": "#322823",
-        "btn_active": "#443730",
-        "list_bg": "#15100E",
-        "graph_top": "#2A211C",
-        "graph_bottom": "#14100D",
+        "accent_green": "#16A34A",
+        "accent_red": "#EF4444",
+        "btn_bg": "#32261E",
+        "btn_active": "#453429",
+        "list_bg": "#140E0B",
+        "graph_top": "#2B2018",
+        "graph_bottom": "#130D09",
         "headline_white": "#4ADE80",
-        "headline_black": "#F87171",
+        "headline_black": "#FB7185",
         "headline_equal": "#F5F5F4",
         "ai_eval_fg": "#F5E6D3",
         "mat_black_fg": "#D6C5B3",
         "disabled_fg": "#78716C",
     },
+    "Sunset Crimson": {
+        "bg": "#120A0E",
+        "sidebar": "#1C1016",
+        "card": "#271720",
+        "border": "#422735",
+        "text": "#FFF1F2",
+        "muted": "#FDA4AF",
+        "accent_blue": "#E11D48",
+        "accent_primary_hover": "#BE123C",
+        "accent_soft": "#FDA4AF",
+        "accent_badge_bg": "#4C1024",
+        "accent_badge_fg": "#FB7185",
+        "accent_green": "#10B981",
+        "accent_red": "#EF4444",
+        "btn_bg": "#331F2A",
+        "btn_active": "#472B3A",
+        "list_bg": "#150C11",
+        "graph_top": "#301924",
+        "graph_bottom": "#140A0F",
+        "headline_white": "#4ADE80",
+        "headline_black": "#FB7185",
+        "headline_equal": "#FFE4E6",
+        "ai_eval_fg": "#FFE4E6",
+        "mat_black_fg": "#FECDD3",
+        "disabled_fg": "#885468",
+    },
     "Arctic Light": {
-        "bg": "#11161D",
-        "sidebar": "#F1F5F9",
+        "bg": "#0F172A",
+        "sidebar": "#F8FAFC",
         "card": "#FFFFFF",
-        "border": "#CBD5E1",
+        "border": "#DCE4EE",
         "text": "#0F172A",
         "muted": "#475569",
         "accent_blue": "#0D9488",
@@ -198,7 +253,7 @@ SIDEBAR_THEMES = {
         "accent_red": "#DC2626",
         "btn_bg": "#E2E8F0",
         "btn_active": "#CBD5E1",
-        "list_bg": "#F8FAFC",
+        "list_bg": "#F1F5F9",
         "graph_top": "#E2E8F0",
         "graph_bottom": "#CBD5E1",
         "headline_white": "#15803D",
@@ -214,48 +269,82 @@ THEME = dict(SIDEBAR_THEMES["Obsidian Emerald"])
 
 BOARD_THEMES = {
     "Classic Green": {
-        "light": "#EEEED2",
-        "dark": "#769656",
+        "light": "#EEEED5",
+        "dark": "#739552",
         "selected": "#F6F669",
         "last_light": "#F5F682",
         "last_dark": "#BACA44",
-        "check": "#E05252",
+        "check": "#E04F5F",
         "dot_light": "#7B9361",
         "dot_dark": "#4A6B35",
         "ring": "#3D5A2A",
+        "frame": "#202A22",
+        "plinth": "#141D16",
     },
     "Walnut Wood": {
-        "light": "#F0D9B5",
-        "dark": "#B58863",
-        "selected": "#F6E58D",
-        "last_light": "#E6D27A",
-        "last_dark": "#C2A14D",
-        "check": "#E05252",
+        "light": "#F2DCB8",
+        "dark": "#B2825A",
+        "selected": "#FDE68A",
+        "last_light": "#EAD57B",
+        "last_dark": "#C69F4B",
+        "check": "#E04F5F",
         "dot_light": "#A58A68",
         "dot_dark": "#7B573B",
-        "ring": "#6D4C32",
+        "ring": "#5E3F27",
+        "frame": "#3A2619",
+        "plinth": "#26180F",
+    },
+    "Emerald Marble": {
+        "light": "#ECFDF5",
+        "dark": "#3E7B63",
+        "selected": "#FACC15",
+        "last_light": "#D9F99D",
+        "last_dark": "#65A36A",
+        "check": "#E11D48",
+        "dot_light": "#6EA38B",
+        "dot_dark": "#285945",
+        "ring": "#1A3E2F",
+        "frame": "#183028",
+        "plinth": "#0E1E19",
+    },
+    "Cherry Mahogany": {
+        "light": "#F7E3C6",
+        "dark": "#8C3B2B",
+        "selected": "#FDE047",
+        "last_light": "#F0D18A",
+        "last_dark": "#B55D3C",
+        "check": "#FB7185",
+        "dot_light": "#AD7560",
+        "dot_dark": "#62251A",
+        "ring": "#4A1A11",
+        "frame": "#421B14",
+        "plinth": "#2A100B",
     },
     "Slate Blue": {
-        "light": "#DEE3E6",
-        "dark": "#8CA2AD",
+        "light": "#E2E8F0",
+        "dark": "#7C97A8",
         "selected": "#93C5FD",
         "last_light": "#BAE6FD",
-        "last_dark": "#6B9EC2",
-        "check": "#E05252",
+        "last_dark": "#5F92B8",
+        "check": "#E04F5F",
         "dot_light": "#7690A0",
-        "dot_dark": "#526B7A",
-        "ring": "#3E5664",
+        "dot_dark": "#4B6576",
+        "ring": "#354B59",
+        "frame": "#1E293B",
+        "plinth": "#0F172A",
     },
     "Tournament Charcoal": {
-        "light": "#DCDCDC",
-        "dark": "#6E7887",
+        "light": "#E4E6EB",
+        "dark": "#5F6B7A",
         "selected": "#FDE047",
         "last_light": "#E5E79D",
         "last_dark": "#9CA85E",
-        "check": "#E05252",
+        "check": "#E04F5F",
         "dot_light": "#848C98",
-        "dot_dark": "#4B5563",
-        "ring": "#374151",
+        "dot_dark": "#434E5C",
+        "ring": "#2B3440",
+        "frame": "#1F242D",
+        "plinth": "#12161C",
     },
 }
 
@@ -408,3 +497,55 @@ def get_board_geometry(width, height, top_margin=44):
     offset_x = (width - board_size) / 2
     offset_y = top_margin + (available_height - board_size) / 2
     return board_size, square_size, offset_x, offset_y
+
+
+def get_3d_board_params(width, height, top_margin=46):
+    """Compute perspective board layout parameters for the 3D tilted chessboard."""
+    avail_h = max(100, height - top_margin - 26)
+    avail_w = max(100, width - 24)
+    front_w = min(avail_w, avail_h * 1.18)
+    top_w = front_w * 0.72
+    board_h = min(avail_h, front_w * 0.80)
+    top_y = top_margin + (avail_h - board_h) / 2.0
+    cx = width / 2.0
+    slab_h = max(10.0, front_w * 0.048)
+    return front_w, top_w, board_h, top_y, cx, slab_h
+
+
+def project_3d_grid(col_f, row_f, width, height, top_margin=46):
+    """Project continuous 8x8 board coordinates [0..8] onto 3D perspective canvas coordinates."""
+    front_w, top_w, board_h, top_y, cx, _ = get_3d_board_params(width, height, top_margin)
+    v = max(0.0, min(1.0, row_f / 8.0))
+    pv = v * (0.76 + 0.24 * v)
+    row_w = top_w + (front_w - top_w) * pv
+    u = (col_f - 4.0) / 8.0
+    x = cx + u * row_w
+    y = top_y + pv * board_h
+    return x, y, row_w / 8.0
+
+
+def get_square_quad_3d(disp_row, disp_col, width, height, top_margin=46):
+    """Return (tl, tr, br, bl, cx, cy, local_sq_size) for a displayed square in 3D view."""
+    tl = project_3d_grid(disp_col, disp_row, width, height, top_margin)[:2]
+    tr = project_3d_grid(disp_col + 1, disp_row, width, height, top_margin)[:2]
+    br = project_3d_grid(disp_col + 1, disp_row + 1, width, height, top_margin)[:2]
+    bl = project_3d_grid(disp_col, disp_row + 1, width, height, top_margin)[:2]
+    cx, cy, local_scale = project_3d_grid(disp_col + 0.5, disp_row + 0.5, width, height, top_margin)
+    return tl, tr, br, bl, cx, cy, local_scale
+
+
+def unproject_3d_point(x, y, width, height, top_margin=46):
+    """Inverse-map a canvas (x, y) click back to (disp_row, disp_col) on the 3D board."""
+    front_w, top_w, board_h, top_y, cx, _ = get_3d_board_params(width, height, top_margin)
+    norm_y = (y - top_y) / max(1.0, board_h)
+    if norm_y < 0.0 or norm_y > 1.0:
+        return None
+    disc = 0.76 * 0.76 + 4.0 * 0.24 * norm_y
+    v = (-0.76 + math.sqrt(max(0.0, disc))) / (2.0 * 0.24)
+    disp_row = min(7, max(0, int(v * 8.0)))
+    row_w = top_w + (front_w - top_w) * norm_y
+    u = (x - cx) / max(1.0, row_w)
+    if u < -0.5 or u > 0.5:
+        return None
+    disp_col = min(7, max(0, int((u + 0.5) * 8.0)))
+    return disp_row, disp_col

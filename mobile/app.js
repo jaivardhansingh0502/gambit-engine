@@ -64,6 +64,7 @@
     soundEnabled: true,
     showEvalBar: true,
     blindfold: false,
+    board3d: false,
     autoFlipPvp: false,
     playerName: "Mobile",
     wifiServerUrl: "",
@@ -242,6 +243,15 @@
       </svg>`;
     }
 
+    if (style === "3D Sculpted") {
+      const pedCol = white ? "#B89A6C" : "#111319";
+      return `<svg class="piece-svg" viewBox="0 0 100 100" style="filter:drop-shadow(1.5px 4px 2.2px rgba(0,0,0,0.48));">
+        <ellipse cx="52" cy="87" rx="28" ry="6.2" fill="rgba(0,0,0,0.42)"/>
+        <ellipse cx="50" cy="83.5" rx="25" ry="5.5" fill="${pedCol}" stroke="${pal.out}" stroke-width="2.1"/>
+        <g transform="translate(0,-5.5) scale(1.02)">${inner}</g>
+      </svg>`;
+    }
+
     return `<svg class="piece-svg" viewBox="0 0 100 100">${inner}</svg>`;
   }
 
@@ -370,6 +380,10 @@
     root.setProperty("--dot-light", bd.dotLight);
     root.setProperty("--dot-dark", bd.dotDark);
     document.getElementById("evalBarWrap").classList.toggle("hidden", !settings.showEvalBar);
+    const stage = document.querySelector(".board-stage");
+    if (stage) stage.classList.toggle("mode-3d", !!settings.board3d);
+    const btn3d = document.getElementById("btnToggle3dHeader");
+    if (btn3d) btn3d.classList.toggle("active-3d", !!settings.board3d);
   }
 
   // ---------------- HELPERS ----------------
@@ -1353,6 +1367,13 @@
   let dragInfo = null; // { sr, sc, fromSq, legalTargets, ghostEl, startX, startY, moved }
 
   function getSquareFromPoint(clientX, clientY) {
+    if (document.elementFromPoint) {
+      const el = document.elementFromPoint(clientX, clientY);
+      const sqCell = el && el.closest ? el.closest(".square") : null;
+      if (sqCell && sqCell.dataset && sqCell.dataset.sq) {
+        return [parseInt(sqCell.dataset.r, 10), parseInt(sqCell.dataset.c, 10), sqCell.dataset.sq];
+      }
+    }
     const wrap = document.getElementById("boardWrap");
     const rect = wrap.getBoundingClientRect();
     if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
@@ -1529,6 +1550,9 @@
         const isLight = (r + c) % 2 === 0;
         const cell = document.createElement("div");
         cell.className = `square ${isLight ? "light" : "dark"}`;
+        cell.dataset.r = String(r);
+        cell.dataset.c = String(c);
+        cell.dataset.sq = sq;
         if (sq === lmFrom || sq === lmTo) cell.classList.add("last");
         if (sq === selectedSq) cell.classList.add("selected");
         if (sq === kingInCheckSq) cell.classList.add("in-check");
@@ -1737,9 +1761,11 @@
     const eb = document.getElementById("btnToggleEvalBar");
     const bf = document.getElementById("btnToggleBlindfold");
     const af = document.getElementById("btnToggleAutoFlip");
+    const b3d = document.getElementById("btnToggleBoard3d");
     if (eb) eb.textContent = `Eval Bar: ${settings.showEvalBar ? "ON" : "OFF"}`;
     if (bf) bf.textContent = `Blindfold: ${settings.blindfold ? "ON" : "OFF"}`;
     if (af) af.textContent = `PvP Auto-Flip: ${settings.autoFlipPvp ? "ON" : "OFF"}`;
+    if (b3d) b3d.textContent = `🧊 3D View: ${settings.board3d ? "ON" : "OFF"}`;
     const modesElo = document.getElementById("modesEloText");
     if (modesElo) modesElo.textContent = `Gambit Elo: ${settings.eloRating || 1200} (Peak ${settings.eloPeak || 1200})`;
     const profCard = document.getElementById("profileEloCard");
@@ -2047,6 +2073,22 @@
 
     // Appearance & Settings routed smoothly to Profile Page
     document.getElementById("btnSettingsOpen").onclick = () => switchAppPage("profile");
+    const toggle3dMode = () => {
+      settings.board3d = !settings.board3d;
+      if (settings.board3d && settings.pieceStyle === "Vector Staunton") settings.pieceStyle = "3D Sculpted";
+      else if (!settings.board3d && settings.pieceStyle === "3D Sculpted") settings.pieceStyle = "Vector Staunton";
+      const psEl = document.getElementById("setPieceStyle");
+      if (psEl) psEl.value = settings.pieceStyle;
+      const b3d = document.getElementById("btnToggleBoard3d");
+      if (b3d) b3d.textContent = `🧊 3D View: ${settings.board3d ? "ON" : "OFF"}`;
+      applyThemes();
+      renderBoard();
+      saveSettings();
+    };
+    const btn3dHdr = document.getElementById("btnToggle3dHeader");
+    if (btn3dHdr) btn3dHdr.onclick = toggle3dMode;
+    const btn3dProf = document.getElementById("btnToggleBoard3d");
+    if (btn3dProf) btn3dProf.onclick = toggle3dMode;
     document.getElementById("btnToggleEvalBar").onclick = (e) => {
       settings.showEvalBar = !settings.showEvalBar;
       e.target.textContent = `Eval Bar: ${settings.showEvalBar ? "ON" : "OFF"}`;

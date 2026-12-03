@@ -227,6 +227,19 @@ class UIPagesMixin:
             pady=8,
             cursor="hand2",
             command=lambda: (self.switch_page("play"), self.start_puzzle(0, category="Puzzle Rush")),
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
+            hero_btns,
+            text=f"🧊 3D Board: {'ON' if getattr(self, 'board_3d_mode', False) else 'OFF'}",
+            font=("Segoe UI", 10, "bold"),
+            bg=t["btn_bg"],
+            fg=t["accent_soft"] if getattr(self, "board_3d_mode", False) else t["text"],
+            relief="flat",
+            bd=0,
+            padx=14,
+            pady=8,
+            cursor="hand2",
+            command=lambda: (self.toggle_3d_board(), self.switch_page("play")),
         ).pack(side="left")
 
         grid = tk.Frame(shell, bg=t["bg"])
@@ -591,6 +604,18 @@ class UIPagesMixin:
             pady=6,
             cursor="hand2",
             command=lambda: (self.blindfold_var.set(not self.blindfold_mode), self.toggle_blindfold_mode(), self._render_sub_page("profile")),
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            toggles,
+            text=f"🧊 3D View: {'ON' if getattr(self, 'board_3d_mode', False) else 'OFF'}",
+            font=("Segoe UI", 9, "bold"),
+            bg=t["accent_blue"] if getattr(self, "board_3d_mode", False) else t["btn_bg"],
+            fg="#FFFFFF" if getattr(self, "board_3d_mode", False) else t["text"],
+            relief="flat",
+            bd=0,
+            pady=6,
+            cursor="hand2",
+            command=lambda: (self.toggle_3d_board(), self._render_sub_page("profile")),
         ).pack(side="left", fill="x", expand=True)
 
         # Card 2: Game Library, PGN, FEN & External Engine

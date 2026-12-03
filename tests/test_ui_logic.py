@@ -1616,26 +1616,72 @@ class GambitUIFlowTests(unittest.TestCase):
         prev_cwd = os.getcwd()
         os.chdir(ROOT_DIR)
         root = tk.Tk()
+        root.geometry("900x700")
         root.withdraw()
         app = ui.GambitUI(root, prompt_mode_on_start=False)
+        results = {}
+
+        def step_verify():
+            if app.engine_busy or not app.board:
+                root.after(40, step_verify)
+                return
+            try:
+                results["init_page"] = app.active_page
+                results["init_tab"] = app.active_sidebar_tab
+                for p in ("home", "train", "online", "profile", "play"):
+                    app.switch_page(p)
+                    root.update_idletasks()
+                    results[f"page_{p}"] = app.active_page
+                for tab in ("analysis", "setup", "moves"):
+                    app.switch_sidebar_tab(tab)
+                    root.update_idletasks()
+                    results[f"tab_{tab}"] = app.active_sidebar_tab
+                app.apply_sidebar_theme("Arctic Light", save=False)
+                results["theme1"] = app.sidebar_theme_name
+                app.apply_sidebar_theme("Royal Amethyst", save=False)
+                results["theme2"] = app.sidebar_theme_name
+                app.set_board_theme("Emerald Marble")
+                results["btheme"] = app.board_theme_name
+
+                app.set_3d_board(True, save=False)
+                root.update_idletasks()
+                results["is_3d"] = app.board_3d_mode
+                results["piece_3d"] = app.piece_style
+                results["items_3d"] = len(app.canvas.find_all())
+                cx, cy, _ = app._square_center(6, 4, app.canvas.winfo_width(), app.canvas.winfo_height())
+                class Ev:
+                    def __init__(self, x, y):
+                        self.x = x
+                        self.y = y
+                sq_hit = app._event_to_board_square(Ev(cx, cy))
+                results["hit_sq"] = sq_hit[2] if sq_hit else None
+                app.set_3d_board(False, save=False)
+                results["off_3d"] = app.board_3d_mode
+                results["done"] = True
+            finally:
+                app.close()
+
+        root.after(60, step_verify)
         try:
-            root.update()
-            self.assertEqual(app.active_page, "play")
-            self.assertEqual(app.active_sidebar_tab, "moves")
-            for p in ("home", "train", "online", "profile", "play"):
-                app.switch_page(p)
-                root.update()
-                self.assertEqual(app.active_page, p)
-            for tab in ("analysis", "setup", "moves"):
-                app.switch_sidebar_tab(tab)
-                root.update()
-                self.assertEqual(app.active_sidebar_tab, tab)
-            app.apply_sidebar_theme("Arctic Light", save=False)
-            self.assertEqual(app.sidebar_theme_name, "Arctic Light")
+            root.mainloop()
         finally:
             os.chdir(prev_cwd)
-            if not app.closing:
-                app.close()
+
+        self.assertTrue(results.get("done"))
+        self.assertEqual(results["init_page"], "play")
+        self.assertEqual(results["init_tab"], "moves")
+        for p in ("home", "train", "online", "profile", "play"):
+            self.assertEqual(results[f"page_{p}"], p)
+        for tab in ("analysis", "setup", "moves"):
+            self.assertEqual(results[f"tab_{tab}"], tab)
+        self.assertEqual(results["theme1"], "Arctic Light")
+        self.assertEqual(results["theme2"], "Royal Amethyst")
+        self.assertEqual(results["btheme"], "Emerald Marble")
+        self.assertTrue(results["is_3d"])
+        self.assertEqual(results["piece_3d"], "3D Sculpted")
+        self.assertGreater(results["items_3d"], 64)
+        self.assertEqual(results["hit_sq"], "e2")
+        self.assertFalse(results["off_3d"])
 
 
 if __name__ == "__main__":

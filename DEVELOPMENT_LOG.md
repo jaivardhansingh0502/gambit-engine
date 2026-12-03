@@ -703,6 +703,24 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - Desktop `1280x680` layout probe across all 5 pages and 3 sidebar tabs (`NAV_RAIL: 74 | PLAY_FRAME: 1196 | HIST: 364 | ACTION_BOTTOM: 434 < WIN_H: 729`) — Passed.
 - `python -m unittest discover -s tests -v` — **63 / 63 tests passed (`OK` in 26.423s)** including `test_desktop_multipage_navigation_and_sidebar_tabs`.
 
+---
+
+## Milestone 32: Upgraded Color System, 3D Perspective Chessboard & 3D Sculpted Pieces (Desktop & Mobile)
+
+### Implemented Features
+1. **Upgraded & Expanded Color System (`themes.py`, `mobile/puzzles_data.js`, `mobile/index.html`):**
+   - Refined contrast, borders, cards, and accent glows across `Obsidian Emerald`, `Midnight Indigo`, `Warm Espresso`, and `Arctic Light`, and added 2 new palettes: **`Royal Amethyst`** and **`Sunset Crimson`**.
+   - Upgraded existing `BOARD_THEMES` with matched frame/plinth colors and added 2 luxury boards: **`Emerald Marble`** and **`Cherry Mahogany`**.
+2. **Desktop 3D Perspective Board & 3D Sculpted Pieces (`themes.py`, `ui_board.py`, `ui.py`, `ui_pages.py`, `chess_utils.py`):**
+   - Added pure-math 3D projection (`get_3d_board_params`, `project_3d_grid`, `get_square_quad_3d`, `unproject_3d_point`) with extruded baseboard plinth, back-to-front painter's depth order, accurate 3D mouse click/drag mapping, and aligned 3D move animations & arrows.
+   - Added **`3D Sculpted`** piece style (`_draw_3d_sculpted_piece`) with directional ground shadows and turned pedestal bases, plus a 1-click **`🧊 3D`** toggle button (`toggle_3d_board`) on Play, Theme menu, Home, and Profile.
+3. **Mobile CSS 3D Board & 3D Sculpted SVG Pieces (`mobile/styles.css`, `mobile/app.js`, `mobile/index.html`, `mobile/sw.js` `v6`):**
+   - Added hardware-accelerated `.board-stage.mode-3d` CSS perspective tilt (`rotateX(27deg)`) with 3D slab depth shadow and counter-tilted upright standing pieces (`rotateX(-24deg)`).
+   - Upgraded `getSquareFromPoint` to use `document.elementFromPoint` `.square` datasets for pixel-accurate tap & drag-drop on tilted 3D boards, and added **3D Sculpted** SVG piece rendering.
+
+### Verification
+- `python -m unittest discover -s tests -v` — **64 / 64 tests passed (`OK` in 26.333s)** including `test_upgraded_themes_and_3d_projection_roundtrip` (64-square 3D round-trip) and Desktop 3D canvas render & click tests.
+
 
 
 

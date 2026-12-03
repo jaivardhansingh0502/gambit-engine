@@ -101,6 +101,7 @@ DEFAULT_USER_SETTINGS = {
     "piece_style": "Vector Staunton",
     "show_eval_bar": True,
     "blindfold_mode": False,
+    "board_3d_mode": False,
     "sound_enabled": True,
     "difficulty": "Medium (Depth 4)",
     "time_control": "Untimed",

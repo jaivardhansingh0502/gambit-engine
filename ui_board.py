@@ -47,7 +47,7 @@ def draw_board_piece(
     piece_style="Vector Staunton",
     blindfold=False,
 ):
-    """Draw a chess piece using Vector Staunton, Modern Minimal, or Classic Unicode."""
+    """Draw a chess piece using Vector Staunton, 3D Sculpted, Modern Minimal, or Classic Unicode."""
     if blindfold or not piece or piece in (".", " "):
         return
 
@@ -57,7 +57,46 @@ def draw_board_piece(
     if piece_style == "Modern Minimal":
         _draw_minimal_piece(canvas, piece, x, y, square_size)
         return
+    if piece_style == "3D Sculpted":
+        _draw_3d_sculpted_piece(canvas, piece, x, y, square_size)
+        return
     _draw_vector_staunton_piece(canvas, piece, x, y, square_size)
+
+
+def _draw_3d_sculpted_piece(canvas, piece, x, y, square_size):
+    """Render an upright 3D-extruded Staunton piece with deep cast shadow and cylindrical base."""
+    is_white = piece.isupper()
+    pal = _piece_palette(is_white)
+    s = square_size * 0.45
+    # Directional 3D ground shadow
+    canvas.create_oval(
+        x - s * 0.56,
+        y + s * 0.46,
+        x + s * 0.86,
+        y + s * 0.90,
+        fill=pal["shadow"],
+        outline="",
+    )
+    # Extruded thick cylinder pedestal base on board surface
+    rim_col = "#B89A6C" if is_white else "#0F1117"
+    canvas.create_oval(
+        x - s * 0.64,
+        y + s * 0.44,
+        x + s * 0.64,
+        y + s * 0.82,
+        fill=rim_col,
+        outline=pal["outline"],
+        width=max(1.4, square_size * 0.026),
+    )
+    # Stand the sculpted piece upright above the pedestal
+    _draw_vector_staunton_piece(
+        canvas,
+        piece,
+        x,
+        y - square_size * 0.11,
+        square_size * 1.04,
+        with_shadow=False,
+    )
 
 
 def _draw_unicode_piece(canvas, piece, x, y, square_size):

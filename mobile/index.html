@@ -35,6 +35,7 @@
       </div>
       <div class="icon-actions">
         <span class="status-pill" id="modeBadge">PvAI</span>
+        <button class="icon-btn" id="btnToggle3dHeader" title="3D Board View">🧊</button>
         <button class="icon-btn" id="btnSoundToggle" title="Sound">🔊</button>
         <button class="icon-btn" id="btnSettingsOpen" title="Appearance & Profile">🎨</button>
       </div>
@@ -344,6 +345,7 @@
             <label>Piece Style</label>
             <select id="setPieceStyle">
               <option value="Vector Staunton">Vector Staunton</option>
+              <option value="3D Sculpted">3D Sculpted</option>
               <option value="Modern Minimal">Modern Minimal</option>
               <option value="Classic Unicode">Classic Unicode</option>
             </select>
@@ -353,6 +355,8 @@
             <select id="setBoardTheme">
               <option value="Classic Green">Classic Green</option>
               <option value="Walnut Wood">Walnut Wood</option>
+              <option value="Emerald Marble">Emerald Marble</option>
+              <option value="Cherry Mahogany">Cherry Mahogany</option>
               <option value="Slate Blue">Slate Blue</option>
               <option value="Tournament Charcoal">Tournament Charcoal</option>
             </select>
@@ -362,12 +366,15 @@
             <select id="setUiTheme">
               <option value="Obsidian Emerald">Obsidian Emerald</option>
               <option value="Midnight Indigo">Midnight Indigo</option>
+              <option value="Royal Amethyst">Royal Amethyst</option>
               <option value="Warm Espresso">Warm Espresso</option>
+              <option value="Sunset Crimson">Sunset Crimson</option>
               <option value="Arctic Light">Arctic Light</option>
             </select>
           </div>
         </div>
         <div class="row-btns" style="margin-top:8px;">
+          <button id="btnToggleBoard3d">🧊 3D View: OFF</button>
           <button id="btnToggleEvalBar">Eval Bar: ON</button>
           <button id="btnToggleBlindfold">Blindfold: OFF</button>
           <button id="btnToggleAutoFlip">PvP Auto-Flip: OFF</button>

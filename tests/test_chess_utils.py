@@ -39,7 +39,16 @@ from chess_utils import (
 
 from drills import generate_coord_target, get_puzzle_rush_deck, get_training_deck
 from qr_utils import encode_qr_matrix
-from themes import BOT_PERSONALITIES, get_bot_profile
+from themes import (
+    BOARD_THEMES,
+    BOT_PERSONALITIES,
+    PIECE_STYLES,
+    SIDEBAR_THEMES,
+    get_bot_profile,
+    get_square_quad_3d,
+    project_3d_grid,
+    unproject_3d_point,
+)
 from lan_net import (
     LANSession,
     SerialSession,
@@ -447,6 +456,24 @@ class ChessUtilsTests(unittest.TestCase):
         mapped = [ranks.get(p.get("difficulty", "Medium"), 1) for p in rush_deck]
         self.assertEqual(mapped, sorted(mapped))
         self.assertEqual(len(get_training_deck("Survival")), len(rush_deck))
+
+    def test_upgraded_themes_and_3d_projection_roundtrip(self):
+        self.assertIn("3D Sculpted", PIECE_STYLES)
+        for tname in ("Obsidian Emerald", "Midnight Indigo", "Royal Amethyst", "Warm Espresso", "Sunset Crimson", "Arctic Light"):
+            self.assertIn(tname, SIDEBAR_THEMES)
+        for bname in ("Classic Green", "Walnut Wood", "Emerald Marble", "Cherry Mahogany", "Slate Blue", "Tournament Charcoal"):
+            self.assertIn(bname, BOARD_THEMES)
+
+        # Verify all 64 squares round-trip accurately through 3D perspective projection
+        w, h = 860, 660
+        for dr in range(8):
+            for dc in range(8):
+                tl, tr, br, bl, cx, cy, sq_s = get_square_quad_3d(dr, dc, w, h)
+                self.assertGreater(sq_s, 20.0)
+                self.assertLess(tl[1], bl[1])
+                self.assertEqual(unproject_3d_point(cx, cy, w, h), (dr, dc))
+        # Off-board clicks return None
+        self.assertIsNone(unproject_3d_point(5, 5, w, h))
 
 
 if __name__ == "__main__":

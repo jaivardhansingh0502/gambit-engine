@@ -375,6 +375,38 @@ button.success {
   user-select: none;
   -webkit-user-select: none;
   background: var(--card);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+}
+
+.board-stage.mode-3d {
+  perspective: 840px;
+  padding: 2px 4px 16px;
+}
+
+.board-stage.mode-3d .board-wrap {
+  transform: rotateX(27deg) scale(0.95);
+  transform-origin: center 55%;
+  transform-style: preserve-3d;
+  overflow: visible;
+  box-shadow: 0 12px 0 #1f1712, 0 22px 28px rgba(0, 0, 0, 0.58);
+  border-width: 3px;
+}
+
+.board-stage.mode-3d .square {
+  transform-style: preserve-3d;
+}
+
+.board-stage.mode-3d .piece-svg,
+.board-stage.mode-3d .piece-unicode {
+  transform: rotateX(-24deg) translateY(-13%) scale(1.13);
+  transform-origin: center 80%;
+  filter: drop-shadow(2px 6px 3px rgba(0, 0, 0, 0.52));
+}
+
+.icon-btn.active-3d {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .board-grid {

@@ -93,13 +93,17 @@ from themes import (
     find_king_square,
     format_clock_time,
     format_status_text,
+    get_3d_board_params,
     get_board_geometry,
     get_bot_profile,
     get_promotion_map,
+    get_square_quad_3d,
     is_own_piece,
     notation_to_coords,
+    project_3d_grid,
     should_ai_move_for_turn,
     square_to_notation,
+    unproject_3d_point,
 )
 from ui_analysis import UIAnalysisMixin
 from ui_board import draw_board_piece
@@ -150,6 +154,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         pref_piece_style = saved_prefs.get("piece_style", "Vector Staunton")
         self.piece_style = pref_piece_style if pref_piece_style in PIECE_STYLES else "Vector Staunton"
         self.blindfold_mode = bool(saved_prefs.get("blindfold_mode", False))
+        self.board_3d_mode = bool(saved_prefs.get("board_3d_mode", False))
         self.external_uci_path = str(saved_prefs.get("external_uci_path", "") or "")
         self.external_uci_name = str(saved_prefs.get("external_uci_name", "") or "")
         self.use_external_uci = bool(saved_prefs.get("use_external_uci", False))
@@ -367,6 +372,23 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             command=self.toggle_sound
         )
         self.sound_button.pack(side="right")
+
+        self.board_3d_button = tk.Button(
+            self.title_row,
+            text="🧊 3D",
+            font=("Segoe UI", 8, "bold"),
+            bg=self.theme["accent_blue"] if self.board_3d_mode else self.theme["btn_bg"],
+            fg="#FFFFFF" if self.board_3d_mode else self.theme["text"],
+            activebackground=self.theme["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            padx=7,
+            pady=2,
+            cursor="hand2",
+            command=self.toggle_3d_board,
+        )
+        self.board_3d_button.pack(side="right", padx=(0, 5))
 
         self.quick_modes_btn = tk.Button(
             self.title_row,
@@ -1198,6 +1220,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         self.piece_style_var = tk.StringVar(value=self.piece_style)
         self.show_eval_bar_var = tk.BooleanVar(value=self.show_eval_bar)
         self.blindfold_var = tk.BooleanVar(value=self.blindfold_mode)
+        self.board_3d_var = tk.BooleanVar(value=self.board_3d_mode)
         self.theme_button = tk.Menubutton(
             self.setup_tools_row,
             text="🎨 Theme ▾",
@@ -1257,6 +1280,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             label="Blindfold Mode (Hide Pieces)",
             variable=self.blindfold_var,
             command=self.toggle_blindfold_mode
+        )
+        self.theme_menu.add_checkbutton(
+            label="🧊 3D Perspective Board",
+            variable=self.board_3d_var,
+            command=self.toggle_3d_board
         )
         self.theme_menu.add_separator()
         self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
@@ -1500,6 +1528,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
                 "piece_style": self.piece_style,
                 "show_eval_bar": bool(self.show_eval_bar),
                 "blindfold_mode": bool(self.blindfold_mode),
+                "board_3d_mode": bool(getattr(self, "board_3d_mode", False)),
                 "sound_enabled": bool(self.sound_enabled),
                 "difficulty": self.difficulty_var.get(),
                 "time_control": self.time_control_name,
@@ -3014,6 +3043,33 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         self._save_preferences()
         self.draw_board()
 
+    def toggle_3d_board(self):
+        self.set_3d_board(not getattr(self, "board_3d_mode", False))
+
+    def set_3d_board(self, enabled, save=True):
+        self.board_3d_mode = bool(enabled)
+        if hasattr(self, "board_3d_var"):
+            self.board_3d_var.set(self.board_3d_mode)
+        if self.board_3d_mode and self.piece_style == "Vector Staunton":
+            self.piece_style = "3D Sculpted"
+        elif (not self.board_3d_mode) and self.piece_style == "3D Sculpted":
+            self.piece_style = "Vector Staunton"
+        if hasattr(self, "piece_style_var"):
+            self.piece_style_var.set(self.piece_style)
+        self._refresh_3d_button()
+        if save:
+            self._save_preferences()
+        self.draw_board()
+
+    def _refresh_3d_button(self):
+        if not hasattr(self, "board_3d_button"):
+            return
+        t = self.theme
+        if getattr(self, "board_3d_mode", False):
+            self.board_3d_button.configure(bg=t["accent_blue"], fg="#FFFFFF", activebackground=t["accent_primary_hover"])
+        else:
+            self.board_3d_button.configure(bg=t["btn_bg"], fg=t["text"], activebackground=t["btn_active"])
+
     def toggle_board_eval_bar(self):
         self.set_show_board_eval_bar(not self.show_eval_bar)
 
@@ -3190,6 +3246,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         for menu_obj in (self.pgn_menu, self.theme_menu):
             menu_obj.configure(bg=t["card"], fg=t["text"], activebackground=t["accent_blue"])
 
+        self._refresh_3d_button()
         self._refresh_sidebar_tabs()
         self._refresh_mode_buttons()
         self._refresh_clocks()
@@ -4681,18 +4738,36 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
 
     # ---------------- MOVE SELECTION & DRAG-DROP ----------------
 
+    def _square_center(self, row, col, width, height):
+        disp_row, disp_col = board_to_display_coords(row, col, self.board_flipped)
+        if getattr(self, "board_3d_mode", False):
+            _, _, _, _, cx, cy, sq_s = get_square_quad_3d(disp_row, disp_col, width, height)
+            return cx, cy, sq_s
+        _, square_size, offset_x, offset_y = get_board_geometry(width, height)
+        return (
+            offset_x + (disp_col + 0.5) * square_size,
+            offset_y + (disp_row + 0.5) * square_size,
+            square_size,
+        )
+
     def _event_to_board_square(self, event):
         width = self.canvas.winfo_width()
         height = self.canvas.winfo_height()
-        _, square_size, offset_x, offset_y = get_board_geometry(width, height)
-        if square_size <= 0:
-            return None
+        if getattr(self, "board_3d_mode", False):
+            res = unproject_3d_point(event.x, event.y, width, height)
+            if res is None:
+                return None
+            disp_row, disp_col = res
+        else:
+            _, square_size, offset_x, offset_y = get_board_geometry(width, height)
+            if square_size <= 0:
+                return None
 
-        disp_col = int((event.x - offset_x) / square_size)
-        disp_row = int((event.y - offset_y) / square_size)
+            disp_col = int((event.x - offset_x) / square_size)
+            disp_row = int((event.y - offset_y) / square_size)
 
-        if disp_row < 0 or disp_row >= 8 or disp_col < 0 or disp_col >= 8:
-            return None
+            if disp_row < 0 or disp_row >= 8 or disp_col < 0 or disp_col >= 8:
+                return None
 
         row, col = display_to_board_coords(disp_row, disp_col, self.board_flipped)
         return row, col, self.square_to_notation(row, col)
@@ -4930,7 +5005,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
 
         width = self.canvas.winfo_width()
         height = self.canvas.winfo_height()
-        _, square_size, _, _ = get_board_geometry(width, height)
+        if getattr(self, "board_3d_mode", False):
+            from_r, from_c = notation_to_coords(state["from_sq"])
+            _, _, square_size = self._square_center(from_r, from_c, width, height)
+        else:
+            _, square_size, _, _ = get_board_geometry(width, height)
         self.draw_board(hidden_square=state["from_sq"])
         self.draw_piece(state["piece"], event.x, event.y, square_size)
 
@@ -5931,28 +6010,19 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
 
         width = self.canvas.winfo_width()
         height = self.canvas.winfo_height()
-        _, square_size, offset_x, offset_y = get_board_geometry(width, height)
-
         from_r, from_c = notation_to_coords(from_sq)
         to_r, to_c = notation_to_coords(to_sq)
-        disp_from_r, disp_from_c = board_to_display_coords(
-            from_r, from_c, self.board_flipped
-        )
-        disp_to_r, disp_to_c = board_to_display_coords(
-            to_r, to_c, self.board_flipped
-        )
-        x_start = offset_x + (disp_from_c + 0.5) * square_size
-        y_start = offset_y + (disp_from_r + 0.5) * square_size
-        x_end = offset_x + (disp_to_c + 0.5) * square_size
-        y_end = offset_y + (disp_to_r + 0.5) * square_size
+        x_start, y_start, s_start = self._square_center(from_r, from_c, width, height)
+        x_end, y_end, s_end = self._square_center(to_r, to_c, width, height)
 
         t = step / total_steps
         ease = 1.0 - (1.0 - t) ** 2
         cur_x = x_start + (x_end - x_start) * ease
         cur_y = y_start + (y_end - y_start) * ease
+        cur_scale = s_start + (s_end - s_start) * ease
 
         if moving_piece not in (".", " "):
-            self.draw_piece(moving_piece, cur_x, cur_y, square_size)
+            self.draw_piece(moving_piece, cur_x, cur_y, cur_scale)
 
         self._anim_after_id = self.root.after(
             frame_ms,
@@ -6304,6 +6374,111 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         if self.board:
             self.draw_board()
 
+    def _square_fill_color(self, row, col, square, palette, king_in_check_square):
+        is_light = (row + col) % 2 == 0
+        color = palette["light"] if is_light else palette["dark"]
+        if self.last_move is not None and (square == self.last_move[:2] or square == self.last_move[2:4]):
+            color = palette["last_light"] if is_light else palette["last_dark"]
+        if square in self.highlighted_squares:
+            color = "#34D399" if is_light else "#059669"
+        if self.premove and (square == self.premove[:2] or square == self.premove[2:4]):
+            color = "#FCA5A5" if is_light else "#EF4444"
+        if square == self._premove_selected:
+            color = "#FBBF24"
+        if square == king_in_check_square:
+            color = palette["check"]
+        if square == self.selected_square:
+            color = palette["selected"]
+        return color, is_light
+
+    def _draw_3d_perspective_board(self, width, height, palette, legal_targets, king_in_check_square, hidden_square):
+        front_w, top_w, board_h, top_y, cx_b, slab_h = get_3d_board_params(width, height)
+        tl_b = project_3d_grid(-0.18, -0.18, width, height)[:2]
+        tr_b = project_3d_grid(8.18, -0.18, width, height)[:2]
+        br_b = project_3d_grid(8.18, 8.18, width, height)[:2]
+        bl_b = project_3d_grid(-0.18, 8.18, width, height)[:2]
+        frame_col = palette.get("frame", "#202A22")
+        plinth_col = palette.get("plinth", "#141D16")
+
+        # Soft table cast shadow beneath the 3D wooden slab
+        self.canvas.create_polygon(
+            bl_b[0] - 8, bl_b[1] + slab_h + 10,
+            br_b[0] + 10, br_b[1] + slab_h + 10,
+            tr_b[0] + 6, tr_b[1] + 6,
+            tl_b[0] - 6, tl_b[1] + 6,
+            fill="#06080B", outline="",
+        )
+        # Extruded front plinth thickness face
+        self.canvas.create_polygon(
+            bl_b[0], bl_b[1],
+            br_b[0], br_b[1],
+            br_b[0], br_b[1] + slab_h,
+            bl_b[0], bl_b[1] + slab_h,
+            fill=plinth_col, outline=frame_col, width=1,
+        )
+        # Slanted chamfer bezel border
+        self.canvas.create_polygon(
+            *tl_b, *tr_b, *br_b, *bl_b,
+            fill=frame_col, outline="#475569", width=1.5,
+        )
+        # Crisp front edge highlight
+        self.canvas.create_line(
+            bl_b[0] + 2, bl_b[1], br_b[0] - 2, br_b[1],
+            fill="#94A3B8", width=1,
+        )
+
+        pieces_to_draw = []
+        light = palette["light"]
+        dark = palette["dark"]
+        for disp_row in range(8):
+            for disp_col in range(8):
+                row, col = display_to_board_coords(disp_row, disp_col, self.board_flipped)
+                tl, tr, br, bl, cx, cy, sq_s = get_square_quad_3d(disp_row, disp_col, width, height)
+                square = self.square_to_notation(row, col)
+                color, is_light = self._square_fill_color(row, col, square, palette, king_in_check_square)
+                self.canvas.create_polygon(*tl, *tr, *br, *bl, fill=color, outline=frame_col, width=0.5)
+
+                piece = self.board[row][col]
+                has_piece = piece != "." and piece != " "
+                if square in legal_targets:
+                    if has_piece:
+                        self.canvas.create_oval(
+                            cx - sq_s * 0.39, cy - sq_s * 0.30,
+                            cx + sq_s * 0.39, cy + sq_s * 0.30,
+                            outline=palette["ring"],
+                            width=max(3, int(sq_s * 0.08)),
+                        )
+                    else:
+                        self.canvas.create_oval(
+                            cx - sq_s * 0.16, cy - sq_s * 0.12,
+                            cx + sq_s * 0.16, cy + sq_s * 0.12,
+                            fill=palette["dot_dark"] if not is_light else palette["dot_light"],
+                            outline="",
+                        )
+
+                if has_piece and square != hidden_square:
+                    pieces_to_draw.append((piece, cx, cy, sq_s))
+
+                if disp_col == 0:
+                    self.canvas.create_text(
+                        tl[0] + 6, tl[1] + 5, text=str(8 - row),
+                        anchor="nw", font=("Segoe UI", max(8, int(sq_s * 0.16)), "bold"),
+                        fill=dark if is_light else light,
+                    )
+                if disp_row == 7:
+                    self.canvas.create_text(
+                        br[0] - 6, br[1] - 4, text=chr(ord("a") + col),
+                        anchor="se", font=("Segoe UI", max(8, int(sq_s * 0.16)), "bold"),
+                        fill=dark if is_light else light,
+                    )
+
+        # Back-to-front painter's order so foreground pieces cleanly overlap rear pieces
+        for piece, cx, cy, sq_s in pieces_to_draw:
+            self.draw_piece(piece, cx, cy, sq_s)
+
+        _, square_size, offset_x, offset_y = get_board_geometry(width, height)
+        return square_size, offset_x, offset_y
+
     def draw_board(self, hidden_square=None, view_index_override=None):
 
         if not self.board:
@@ -6349,6 +6524,8 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             )
             if self.blindfold_mode and self.game_status not in GAME_OVER_STATUSES:
                 turn_text += "  [Blindfold]"
+            if getattr(self, "board_3d_mode", False):
+                turn_text += "  [3D]"
 
         self.canvas.create_text(
             width / 2,
@@ -6358,141 +6535,107 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             fill=status_color
         )
 
-        board_size, square_size, offset_x, offset_y = get_board_geometry(width, height)
-
-        self.canvas.create_rectangle(
-            offset_x - 6,
-            offset_y - 6,
-            offset_x + board_size + 6,
-            offset_y + board_size + 6,
-            fill="#2B303B",
-            outline="#3F4656",
-            width=2
-        )
-
         palette = BOARD_THEMES.get(self.board_theme_name, BOARD_THEMES["Classic Green"])
-        light = palette["light"]
-        dark = palette["dark"]
-        selected_color = palette["selected"]
-        last_move_light = palette["last_light"]
-        last_move_dark = palette["last_dark"]
-        check_color = palette["check"]
-
-        legal_targets = {
-            move[2:4]
-            for move in self.selected_moves
-        }
-
+        legal_targets = {move[2:4] for move in self.selected_moves}
         king_in_check_square = (
             find_king_square(self.board, self.white_turn)
             if self.game_status in ("CHECK", "CHECKMATE")
             else None
         )
 
-        for row in range(8):
+        if getattr(self, "board_3d_mode", False):
+            square_size, offset_x, offset_y = self._draw_3d_perspective_board(
+                width, height, palette, legal_targets, king_in_check_square, hidden_square
+            )
+        else:
+            board_size, square_size, offset_x, offset_y = get_board_geometry(width, height)
+            frame_col = palette.get("frame", "#202A22")
+            self.canvas.create_rectangle(
+                offset_x - 6,
+                offset_y - 6,
+                offset_x + board_size + 6,
+                offset_y + board_size + 6,
+                fill=frame_col,
+                outline="#3F4656",
+                width=2
+            )
 
-            for col in range(8):
+            light = palette["light"]
+            dark = palette["dark"]
+            for row in range(8):
+                for col in range(8):
+                    disp_row, disp_col = board_to_display_coords(
+                        row, col, self.board_flipped
+                    )
+                    x1 = offset_x + disp_col * square_size
+                    y1 = offset_y + disp_row * square_size
+                    x2 = x1 + square_size
+                    y2 = y1 + square_size
 
-                disp_row, disp_col = board_to_display_coords(
-                    row, col, self.board_flipped
-                )
-                x1 = offset_x + disp_col * square_size
-                y1 = offset_y + disp_row * square_size
-                x2 = x1 + square_size
-                y2 = y1 + square_size
+                    square = self.square_to_notation(row, col)
+                    color, is_light = self._square_fill_color(
+                        row, col, square, palette, king_in_check_square
+                    )
+                    self.canvas.create_rectangle(
+                        x1, y1, x2, y2,
+                        fill=color,
+                        outline=""
+                    )
 
-                is_light = (row + col) % 2 == 0
-                color = light if is_light else dark
+                    piece = self.board[row][col]
+                    has_piece = piece != "." and piece != " "
 
-                square = self.square_to_notation(
-                    row, col
-                )
+                    if square in legal_targets:
+                        cx = x1 + square_size / 2
+                        cy = y1 + square_size / 2
+                        if has_piece:
+                            ring_pad = square_size * 0.08
+                            self.canvas.create_oval(
+                                x1 + ring_pad,
+                                y1 + ring_pad,
+                                x2 - ring_pad,
+                                y2 - ring_pad,
+                                outline=palette["ring"],
+                                width=max(3, int(square_size * 0.08))
+                            )
+                        else:
+                            dot_r = square_size * 0.16
+                            self.canvas.create_oval(
+                                cx - dot_r,
+                                cy - dot_r,
+                                cx + dot_r,
+                                cy + dot_r,
+                                fill=palette["dot_dark"] if not is_light else palette["dot_light"],
+                                outline=""
+                            )
 
-                if self.last_move is not None:
-                    if (
-                        square == self.last_move[:2]
-                        or square == self.last_move[2:4]
-                    ):
-                        color = last_move_light if is_light else last_move_dark
-
-                if square in self.highlighted_squares:
-                    color = "#34D399" if is_light else "#059669"
-
-                if self.premove and (square == self.premove[:2] or square == self.premove[2:4]):
-                    color = "#FCA5A5" if is_light else "#EF4444"
-
-                if square == self._premove_selected:
-                    color = "#FBBF24"
-
-                if square == king_in_check_square:
-                    color = check_color
-
-                if square == self.selected_square:
-                    color = selected_color
-
-                self.canvas.create_rectangle(
-                    x1, y1, x2, y2,
-                    fill=color,
-                    outline=""
-                )
-
-                piece = self.board[row][col]
-                has_piece = piece != "." and piece != " "
-
-                if square in legal_targets:
-                    cx = x1 + square_size / 2
-                    cy = y1 + square_size / 2
-                    if has_piece:
-                        ring_pad = square_size * 0.08
-                        self.canvas.create_oval(
-                            x1 + ring_pad,
-                            y1 + ring_pad,
-                            x2 - ring_pad,
-                            y2 - ring_pad,
-                            outline=palette["ring"],
-                            width=max(3, int(square_size * 0.08))
+                    if has_piece and square != hidden_square:
+                        self.draw_piece(
+                            piece,
+                            x1 + square_size / 2,
+                            y1 + square_size / 2,
+                            square_size
                         )
-                    else:
-                        dot_r = square_size * 0.16
-                        self.canvas.create_oval(
-                            cx - dot_r,
-                            cy - dot_r,
-                            cx + dot_r,
-                            cy + dot_r,
-                            fill=palette["dot_dark"] if not is_light else palette["dot_light"],
-                            outline=""
+
+                    if disp_col == 0:
+                        self.canvas.create_text(
+                            x1 + 6,
+                            y1 + 5,
+                            text=str(8 - row),
+                            anchor="nw",
+                            font=("Segoe UI", 10, "bold"),
+                            fill=dark if is_light else light
                         )
 
-                if has_piece and square != hidden_square:
-
-                    self.draw_piece(
-                        piece,
-                        x1 + square_size / 2,
-                        y1 + square_size / 2,
-                        square_size
-                    )
-
-                if disp_col == 0:
-
-                    self.canvas.create_text(
-                        x1 + 6,
-                        y1 + 5,
-                        text=str(8 - row),
-                        anchor="nw",
-                        font=("Segoe UI", 10, "bold"),
-                        fill=dark if is_light else light
-                    )
-
-                if disp_row == 7:
-
-                    self.canvas.create_text(
-                        x2 - 6,
-                        y2 - 4,
-                        text=chr(ord("a") + col),
-                        anchor="se",
-                        font=("Segoe UI", 10, "bold"),
-                        fill=dark if is_light else light
-                    )
+                    if disp_row == 7:
+                        self.canvas.create_text(
+                            x2 - 6,
+                            y2 - 4,
+                            text=chr(ord("a") + col),
+                            anchor="se",
+                            font=("Segoe UI", 10, "bold"),
+                            fill=dark if is_light else light
+                        )
 
         for from_sq, to_sq in self.user_arrows:
             self._draw_board_arrow(from_sq, to_sq, offset_x, offset_y, square_size, "#10B981")
@@ -6534,19 +6677,14 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             )
 
     def _draw_board_arrow(self, from_sq, to_sq, offset_x, offset_y, square_size, color):
+        width = self.canvas.winfo_width()
+        height = self.canvas.winfo_height()
         from_r, from_c = notation_to_coords(from_sq)
         to_r, to_c = notation_to_coords(to_sq)
-        disp_from_r, disp_from_c = board_to_display_coords(
-            from_r, from_c, self.board_flipped
-        )
-        disp_to_r, disp_to_c = board_to_display_coords(
-            to_r, to_c, self.board_flipped
-        )
-        hx1 = offset_x + (disp_from_c + 0.5) * square_size
-        hy1 = offset_y + (disp_from_r + 0.5) * square_size
-        hx2 = offset_x + (disp_to_c + 0.5) * square_size
-        hy2 = offset_y + (disp_to_r + 0.5) * square_size
-        arrow_w = max(4, int(square_size * 0.12))
+        hx1, hy1, s1 = self._square_center(from_r, from_c, width, height)
+        hx2, hy2, s2 = self._square_center(to_r, to_c, width, height)
+        sc = (s1 + s2) * 0.5 if getattr(self, "board_3d_mode", False) else square_size
+        arrow_w = max(4, int(sc * 0.12))
         self.canvas.create_line(
             hx1,
             hy1,
@@ -6556,9 +6694,9 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             width=arrow_w,
             arrow=tk.LAST,
             arrowshape=(
-                max(12, int(square_size * 0.24)),
-                max(15, int(square_size * 0.28)),
-                max(5, int(square_size * 0.10)),
+                max(12, int(sc * 0.24)),
+                max(15, int(sc * 0.28)),
+                max(5, int(sc * 0.10)),
             ),
             capstyle=tk.ROUND,
         )
