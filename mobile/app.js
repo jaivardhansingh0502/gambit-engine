@@ -778,10 +778,16 @@
     if (wifiPollTimer) { clearInterval(wifiPollTimer); wifiPollTimer = null; }
   }
 
+  function getNativeHotspotPlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GambitHotspot) || null;
+  }
+
+  let activeNativeServerUrl = "";
+
   function getWifiApiBase() {
     const inp = document.getElementById("wifiServerUrl");
     let raw = (inp ? inp.value : settings.wifiServerUrl || "").trim().replace(/\/+$/, "");
-    if (!raw) return ".";
+    if (!raw) return activeNativeServerUrl || ".";
     if (!/^https?:\/\//i.test(raw)) raw = "http://" + raw;
     return raw;
   }
@@ -836,34 +842,84 @@
   async function scanWifiRooms() {
     syncWifiPrefsFromInputs();
     const box = document.getElementById("wifiRoomsBox");
-    box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">Scanning rooms...</div>`;
-    try {
-      const resp = await fetch(`${getWifiApiBase()}/api/room/list`);
-      if (!resp.ok) throw new Error("Server returned " + resp.status);
-      const data = await resp.json();
-      const rooms = Array.isArray(data.rooms) ? data.rooms : [];
-      if (rooms.length === 0) {
-        box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">No open rooms yet. Tap <strong>Create Room</strong> to host.</div>`;
-        return;
-      }
-      box.innerHTML = rooms.map((rm) => `
-        <button data-join-code="${rm.code}" style="text-align:left;background:var(--bg);border:1px solid var(--border);">
-          <strong>[${rm.code}]</strong> ${rm.hostName || "Host"} • ${rm.timeControl || "Untimed"} (${rm.guestJoined ? "In Game" : "Open"})
-        </button>
-      `).join("");
-      box.querySelectorAll("button[data-join-code]").forEach((btn) => {
-        btn.onclick = () => {
-          document.getElementById("wifiRoomInput").value = btn.dataset.joinCode;
-          joinWifiRoom();
-        };
-      });
-    } catch {
-      box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">Could not reach relay. Enter PC IP (e.g. <code>http://192.168.1.5:8080</code>) above.</div>`;
+    box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">Scanning Hotspot / Wi-Fi for hosts & rooms...</div>`;
+
+    const candidateBases = [];
+    const addBase = (u) => {
+      const clean = (u || "").trim().replace(/\/+$/, "");
+      if (clean && !candidateBases.includes(clean)) candidateBases.push(clean);
+    };
+
+    const urlInp = (document.getElementById("wifiServerUrl")?.value || "").trim();
+    if (urlInp) addBase(getWifiApiBase());
+    if (activeNativeServerUrl) addBase(activeNativeServerUrl);
+
+    const nativePlugin = getNativeHotspotPlugin();
+    if (nativePlugin) {
+      try {
+        const scan = await nativePlugin.scanHosts({ timeoutMs: 1100 });
+        for (const h of (scan?.hosts || [])) {
+          if (h && h.url) addBase(h.url);
+        }
+      } catch {}
+    } else if (!urlInp) {
+      addBase(".");
     }
+
+    const foundRooms = [];
+    for (const base of candidateBases) {
+      try {
+        const resp = await fetch(`${base}/api/room/list`);
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+        for (const rm of rooms) foundRooms.push({ ...rm, hostBase: base });
+      } catch {}
+    }
+
+    if (foundRooms.length === 0) {
+      const hint = nativePlugin
+        ? (candidateBases.length > 0
+            ? `Found host (${candidateBases[0]}), no open rooms yet.`
+            : "No Hotspot/Wi-Fi hosts found. Connect to Phone 1's Hotspot first, or type IP:8080 above.")
+        : "No open rooms found. Connect to same Wi-Fi/Hotspot and set Host URL if using APK.";
+      box.innerHTML = `<div style="font-size:0.76rem;color:var(--muted);">${hint}</div>`;
+      return;
+    }
+
+    box.innerHTML = foundRooms.map((rm) => `
+      <button data-join-code="${rm.code}" data-host-url="${rm.hostBase}" style="text-align:left;background:var(--bg);border:1px solid var(--border);">
+        <strong>[${rm.code}]</strong> ${rm.hostName || "Host"} • ${rm.timeControl || "Untimed"} (${rm.guestJoined ? "In Game" : "Open"})
+        <div style="font-size:0.68rem;color:var(--muted);">${rm.hostBase === "." ? "Current Server" : rm.hostBase}</div>
+      </button>
+    `).join("");
+    box.querySelectorAll("button[data-join-code]").forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset.hostUrl && btn.dataset.hostUrl !== ".") {
+          document.getElementById("wifiServerUrl").value = btn.dataset.hostUrl;
+        }
+        document.getElementById("wifiRoomInput").value = btn.dataset.joinCode;
+        joinWifiRoom();
+      };
+    });
   }
 
   async function createWifiRoom() {
     syncWifiPrefsFromInputs();
+    const nativePlugin = getNativeHotspotPlugin();
+    let shareIpsMsg = "";
+    const explicitUrl = (document.getElementById("wifiServerUrl")?.value || "").trim();
+
+    if (nativePlugin && (!explicitUrl || explicitUrl.includes("127.0.0.1") || explicitUrl.includes("localhost"))) {
+      try {
+        const srv = await nativePlugin.startServer({ port: 8080 });
+        activeNativeServerUrl = `http://127.0.0.1:${srv.port}`;
+        const ips = Array.isArray(srv.ips) ? srv.ips : [];
+        const shareUrl = ips.length ? `http://${ips[0]}:${srv.port}` : (srv.primaryUrl || activeNativeServerUrl);
+        shareIpsMsg = `<br>Hotspot/Wi-Fi IP: <strong style="color:var(--accent-soft)">${shareUrl}</strong>`;
+      } catch {}
+    }
+
     try {
       const wantColor = document.getElementById("wifiHostColor").value;
       const wantClock = document.getElementById("wifiHostClock").value;
@@ -894,12 +950,12 @@
       flipped = wifiMyColor === "BLACK";
       document.getElementById("wifiRoomInput").value = wifiRoomCode;
       document.getElementById("wifiInfo").innerHTML =
-        `🏠 Room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> (${data.timeControl}) ready! You are <strong>${wifiMyColor}</strong>.`;
+        `🏠 Room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> (${data.timeControl}) ready! You are <strong>${wifiMyColor}</strong>.${shareIpsMsg}`;
       startNewGameState({ mode: "WIFI", fen: STANDARD_START_FEN, keepWifi: true });
       startWifiPolling();
     } catch {
       document.getElementById("wifiInfo").innerHTML =
-        `⚠️ Could not reach relay. Connect to same Wi-Fi/Hotspot and set <strong>Relay URL</strong> (e.g. <code>http://192.168.1.5:8080</code> from Desktop <code>📱</code>).`;
+        `⚠️ Could not start Wi-Fi room. Connect to Hotspot/Wi-Fi and check Host URL.`;
     }
   }
 
@@ -907,6 +963,19 @@
     syncWifiPrefsFromInputs();
     const code = (document.getElementById("wifiRoomInput").value || "").trim().toUpperCase();
     if (!code) return;
+
+    const nativePlugin = getNativeHotspotPlugin();
+    const explicitUrl = (document.getElementById("wifiServerUrl")?.value || "").trim();
+    if (nativePlugin && !explicitUrl && !activeNativeServerUrl) {
+      try {
+        const scan = await nativePlugin.scanHosts({ timeoutMs: 950 });
+        if (scan?.hosts?.length) {
+          document.getElementById("wifiServerUrl").value = scan.hosts[0].url;
+          syncWifiPrefsFromInputs();
+        }
+      } catch {}
+    }
+
     try {
       const resp = await fetch(`${getWifiApiBase()}/api/room/join`, {
         method: "POST",
@@ -1656,6 +1725,9 @@
       stopWifiPolling();
       wifiRoomCode = "";
       wifiPingMs = null;
+      activeNativeServerUrl = "";
+      const np = getNativeHotspotPlugin();
+      if (np) { try { np.stopServer(); } catch {} }
       document.getElementById("wifiInfo").textContent = "Disconnected from Wi-Fi room.";
       startNewGameState({ mode: "PvAI" });
     };

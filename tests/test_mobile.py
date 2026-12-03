@@ -34,6 +34,23 @@ class MobileAppTests(unittest.TestCase):
             self.assertTrue(os.path.exists(full), f"Missing mobile asset: {full}")
             self.assertGreater(os.path.getsize(full), 0, f"Empty mobile asset: {full}")
 
+        # Verify native Android Phone-to-Phone Hotspot plugin templates & cleartext scheme config
+        with open(os.path.join(ROOT_DIR, "capacitor.config.json"), encoding="utf-8") as f:
+            cap_cfg = json.loads(f.read())
+        self.assertEqual(cap_cfg["server"]["androidScheme"], "http")
+        self.assertTrue(cap_cfg["server"]["cleartext"])
+
+        plugin_dir = os.path.join(ROOT_DIR, "android_plugin")
+        for jf in ("AndroidRoomServer.java", "GambitHotspotPlugin.java", "MainActivity.java"):
+            jpath = os.path.join(plugin_dir, jf)
+            self.assertTrue(os.path.exists(jpath), f"Missing Android plugin file: {jpath}")
+        with open(os.path.join(plugin_dir, "GambitHotspotPlugin.java"), encoding="utf-8") as f:
+            plugin_src = f.read()
+        self.assertIn('@CapacitorPlugin(name = "GambitHotspot")', plugin_src)
+        with open(os.path.join(plugin_dir, "MainActivity.java"), encoding="utf-8") as f:
+            main_src = f.read()
+        self.assertIn("registerPlugin(GambitHotspotPlugin.class)", main_src)
+
     def test_mobile_server_static_and_room_relay(self):
         server, port, _ = start_mobile_server(host="127.0.0.1", port=0)
         base = f"http://127.0.0.1:{port}"

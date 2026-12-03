@@ -3,6 +3,10 @@
   "appName": "Gambit Chess",
   "webDir": "mobile",
   "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
   "android": {
     "backgroundColor": "#0D1012"
   }

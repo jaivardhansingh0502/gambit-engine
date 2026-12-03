@@ -633,6 +633,24 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile chess_utils.py lan_net.py mobile_server.py ui.py ui_dialogs.py tests/test_mobile.py` & `node --check mobile/app.js` — Passed.
 - `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 25.600s)**, including `HttpRoomSession` end-to-end Move/Chat/Takeback/Rematch/Latency tests and Node.js JS syntax + 36-drill checks.
 
+---
+
+## Milestone 28: Direct Phone-to-Phone Hotspot Multiplayer in Android APK (Zero Laptop Required)
+
+### Implemented Features
+1. **Pure-Java Embedded Android Room Server & Discovery Plugin (`android_plugin/`):**
+   - Created `AndroidRoomServer.java` (pure Java `ServerSocket` HTTP/1.1 + CORS JSON room server on port `8080`, static asset serving from `assets/public/`, and UDP discovery responder on port `47292`).
+   - Created `GambitHotspotPlugin.java` & `MainActivity.java` exposing `startServer`, `stopServer`, `getLocalIps`, and `scanHosts` (UDP broadcast + direct Hotspot gateway/AP `192.168.43.1` HTTP `/api/health` fallback) to the Capacitor WebView via `window.Capacitor.Plugins.GambitHotspot`.
+2. **Mobile APK Cleartext & Auto-Hotspot Flow (`capacitor.config.json`, `mobile/app.js`, `mobile/index.html`, `mobile/sw.js`, `mobile_server.py`):**
+   - Configured `"androidScheme": "http"` + `"cleartext": true` in `capacitor.config.json` and patched `AndroidManifest.xml` (`usesCleartextTraffic="true"`, `ACCESS_WIFI_STATE`, `ACCESS_NETWORK_STATE`) inside `.github/workflows/build-releases.yml`.
+   - Updated `createWifiRoom()`, `scanWifiRooms()`, and `joinWifiRoom()` in `mobile/app.js` so Phone 1 launches the embedded Hotspot server seamlessly when creating a room and Phone 2 auto-discovers Phone 1 + lists open rooms cleanly with zero laptop server required.
+   - Added UDP responder (`_start_mobile_udp_beacon`) to `mobile_server.py` (`kind: pc_mobile_relay`) so phones can also auto-scan a PC relay.
+
+### Verification
+- `python -m py_compile mobile_server.py tests/test_mobile.py` — Passed.
+- `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 28.907s)**, including `android_plugin/*.java` + `capacitor.config.json` checks, Node.js engine/36-drill tests, and `HttpRoomSession` relay tests.
+
+
 
 
 

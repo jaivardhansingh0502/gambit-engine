@@ -5,6 +5,7 @@ import json
 import os
 import random
 import shutil
+import socket
 import string
 import sys
 import threading
@@ -12,7 +13,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from chess_utils import STANDARD_START_FEN, get_resource_path
-from lan_net import get_local_ip_addresses
+from lan_net import DISCOVERY_PORT, DISCOVERY_PROBE, get_local_ip_addresses
 
 
 class MobileRoomStore:
@@ -307,7 +308,49 @@ def make_handler(web_dir, store):
     return GambitMobileHandler
 
 
-def start_mobile_server(host="0.0.0.0", port=8080, web_dir=None, store=None):
+def _start_mobile_udp_beacon(actual_port):
+    try:
+        dsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        dsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        dsock.bind(("", DISCOVERY_PORT))
+        dsock.settimeout(0.5)
+    except OSError:
+        return None
+
+    stop_evt = threading.Event()
+    reply = json.dumps(
+        {
+            "app": "GambitChess",
+            "kind": "pc_mobile_relay",
+            "host": socket.gethostname(),
+            "port": actual_port,
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+    def _loop():
+        while not stop_evt.is_set():
+            try:
+                data, addr = dsock.recvfrom(1024)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if data.strip() == DISCOVERY_PROBE:
+                try:
+                    dsock.sendto(reply, addr)
+                except OSError:
+                    pass
+        try:
+            dsock.close()
+        except OSError:
+            pass
+
+    threading.Thread(target=_loop, daemon=True).start()
+    return stop_evt
+
+
+def start_mobile_server(host="0.0.0.0", port=8080, web_dir=None, store=None, enable_discovery=None):
     target_dir = web_dir or get_mobile_web_dir()
     room_store = store or MobileRoomStore()
     handler_cls = make_handler(target_dir, room_store)
@@ -315,6 +358,18 @@ def start_mobile_server(host="0.0.0.0", port=8080, web_dir=None, store=None):
     actual_port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+
+    use_disc = (host != "127.0.0.1") if enable_discovery is None else bool(enable_discovery)
+    beacon_stop = _start_mobile_udp_beacon(actual_port) if use_disc else None
+    if beacon_stop is not None:
+        orig_close = server.server_close
+
+        def _wrapped_close():
+            beacon_stop.set()
+            orig_close()
+
+        server.server_close = _wrapped_close
+
     return server, actual_port, room_store
 
 

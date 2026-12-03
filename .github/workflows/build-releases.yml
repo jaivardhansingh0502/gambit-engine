@@ -114,6 +114,18 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx cap add android
+          cp -f android_plugin/*.java android/app/src/main/java/com/gambitchess/app/
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p).read()
+          if "usesCleartextTraffic" not in txt:
+              txt = txt.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
+          for perm in ("android.permission.ACCESS_WIFI_STATE", "android.permission.ACCESS_NETWORK_STATE"):
+              tag = f"<uses-permission android:name=\"{perm}\" />"
+              if perm not in txt:
+                  txt = txt.replace("</manifest>", f"    {tag}\n</manifest>", 1)
+          open(p, "w").write(txt)
+          '
           npx cap sync android
 
       - name: Build Android APK

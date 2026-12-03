@@ -159,7 +159,7 @@
       <!-- Wi-Fi / Hotspot / Online 1v1 Panel -->
       <div id="panel-wifi" class="hidden">
         <div style="font-size:0.8rem;color:var(--muted);" id="wifiInfo">
-          Play 1v1 against Phone or Desktop (<code>GambitChess.exe</code>) on shared Wi-Fi, Hotspot, or a public Relay URL.
+          Direct <strong>Phone ↔ Phone</strong> over Mobile Hotspot / Wi-Fi (no laptop needed) — tap <strong>Create Room</strong> on Phone 1 and <strong>Scan Rooms</strong> on Phone 2.
         </div>
         <div class="form-grid" style="margin-top:8px;">
           <div class="field">
@@ -167,8 +167,8 @@
             <input id="wifiPlayerName" maxlength="18" placeholder="Player" />
           </div>
           <div class="field">
-            <label>Relay URL (APK/Online)</label>
-            <input id="wifiServerUrl" placeholder="Auto (or http://192.168.1.5:8080)" />
+            <label>Host URL (Auto / Manual)</label>
+            <input id="wifiServerUrl" placeholder="Auto-scan on Hotspot or IP:8080" />
           </div>
           <div class="field">
             <label>Host Plays As</label>
