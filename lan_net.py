@@ -167,6 +167,8 @@ def discover_lan_hosts(timeout=1.1, discovery_port=DISCOVERY_PORT):
                         "port": tcp_port,
                         "link_local": is_link_local_ip(sender_ip),
                         "chess960": bool(info.get("chess960", False)),
+                        "kind": str(info.get("kind") or "tcp"),
+                        "rooms": list(info.get("rooms")) if isinstance(info.get("rooms"), list) else [],
                     }
     finally:
         for s in sockets:
@@ -725,6 +727,44 @@ def list_http_rooms(base_url, timeout=4.0):
     data = _http_json(f"{base}/api/room/list", method="GET", timeout=timeout)
     rooms = data.get("rooms")
     return list(rooms) if isinstance(rooms, list) else []
+
+
+def discover_room_relays(timeout=0.75, discovery_port=DISCOVERY_PORT):
+    """Discover Android Hotspot servers and PC mobile_server relays on the local Wi-Fi/Hotspot."""
+    relays = {}
+
+    for peer in discover_lan_hosts(timeout=timeout, discovery_port=discovery_port):
+        if peer.get("kind") in ("mobile", "pc_mobile_relay"):
+            url = f"http://{peer['ip']}:{peer['port']}"
+            relays[url] = {"url": url, "host": peer.get("host_name") or peer["ip"], "kind": peer["kind"]}
+
+    local_ips = set(get_local_ip_addresses())
+    gw_candidates = ["192.168.43.1", "192.168.137.1"]
+    for ip in local_ips:
+        parts = ip.split(".")
+        if len(parts) == 4 and parts[0] != "127":
+            cand = f"{parts[0]}.{parts[1]}.{parts[2]}.1"
+            if cand not in local_ips and cand not in gw_candidates:
+                gw_candidates.append(cand)
+
+    for gw in gw_candidates:
+        if gw in local_ips:
+            continue
+        url = f"http://{gw}:8080"
+        if url in relays:
+            continue
+        try:
+            health = _http_json(f"{url}/api/health", method="GET", timeout=0.35)
+            if isinstance(health, dict) and health.get("app") == "GambitChess":
+                relays[url] = {
+                    "url": url,
+                    "host": str(health.get("device") or gw),
+                    "kind": str(health.get("kind") or "hotspot"),
+                }
+        except Exception:
+            pass
+
+    return list(relays.values())
 
 
 class HttpRoomSession:

@@ -650,6 +650,24 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile mobile_server.py tests/test_mobile.py` — Passed.
 - `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 28.907s)**, including `android_plugin/*.java` + `capacitor.config.json` checks, Node.js engine/36-drill tests, and `HttpRoomSession` relay tests.
 
+---
+
+## Milestone 29: Desktop Auto-Discovery of Phone Hotspot Rooms & Updated Windows Build
+
+### Implemented Features
+1. **Relay & Phone Hotspot Auto-Discovery (`lan_net.py`):**
+   - Preserved `kind` (`tcp`, `mobile`, `pc_mobile_relay`) and `rooms` metadata inside `discover_lan_hosts()`.
+   - Added `discover_room_relays()` combining UDP `DISCOVERY_PORT` probes with direct Hotspot/router gateway `/api/health` probing (`192.168.43.1:8080`, `192.168.137.1:8080`, and active local subnet `.1:8080`).
+2. **Unified Desktop Peer Routing (`ui_dialogs.py`):**
+   - Labeled discovered Phone/Relay hosts (`📱 Phone/Room`) separately from Laptop (`📶 Laptop`) and USB4/TB (`⚡ Cable`) peers inside `open_lan_dialog()`, routing Phone/Relay joins automatically through `join_http_room_game()`.
+   - Wired Tab 2 (`🌍 PC ↔ Phone / Online Room`) `⟳ Scan Rooms` & tab-open to auto-discover Phone Hotspot rooms via `discover_room_relays()`.
+
+### Verification
+- `python -m py_compile lan_net.py ui_dialogs.py tests/test_chess_utils.py` — Passed.
+- `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 27.063s)**.
+- Rebuilt `dist\GambitChess.exe` (`13.7` MB) & `dist\GambitChess-Windows.zip` (`EXE_ALIVE_ISOLATED: True`).
+
+
 
 
 

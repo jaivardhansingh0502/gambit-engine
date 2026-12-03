@@ -41,6 +41,7 @@ from lan_net import (
     LANSession,
     SerialSession,
     discover_lan_hosts,
+    discover_room_relays,
     get_local_ip_addresses,
     is_link_local_ip,
     is_private_wifi_ip,
@@ -362,7 +363,8 @@ class ChessUtilsTests(unittest.TestCase):
         try:
             port = srv.start_host(port=0, bind_ip="127.0.0.1", discovery_port=47299)
             discovered = discover_lan_hosts(timeout=0.45, discovery_port=47299)
-            self.assertTrue(any(d["port"] == port for d in discovered), discovered)
+            self.assertTrue(any(d["port"] == port and d.get("kind") == "tcp" for d in discovered), discovered)
+            self.assertIsInstance(discover_room_relays(timeout=0.25, discovery_port=47299), list)
 
             cli.connect("127.0.0.1", port=port, timeout=3.0)
             srv.send("HELLO", host_color="WHITE")

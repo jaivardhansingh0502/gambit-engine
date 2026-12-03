@@ -20,6 +20,7 @@ from drills import generate_coord_target
 from lan_net import (
     DEFAULT_LAN_PORT,
     discover_lan_hosts,
+    discover_room_relays,
     get_local_ip_addresses,
     is_link_local_ip,
     is_private_wifi_ip,
@@ -581,11 +582,13 @@ class UIDialogsMixin:
 
             default_connect = f"{(wifi_ips[0] if wifi_ips else (cable_ips[0] if cable_ips else '127.0.0.1'))}:{DEFAULT_LAN_PORT}"
             addr_var = tk.StringVar(value=default_connect)
+            selected_peer_info = {"peer": None}
 
             def on_select_peer(_evt=None):
                 sel = peer_list.curselection()
                 if sel and sel[0] < len(discovered_peers):
                     item = discovered_peers[sel[0]]
+                    selected_peer_info["peer"] = item
                     addr_var.set(f"{item['ip']}:{item['port']}")
 
             peer_list.bind("<<ListboxSelect>>", on_select_peer)
@@ -604,12 +607,19 @@ class UIDialogsMixin:
                     def _apply():
                         discovered_peers.clear()
                         discovered_peers.extend(peers)
+                        selected_peer_info["peer"] = peers[0] if peers else None
                         peer_list.delete(0, tk.END)
                         if not peers:
                             peer_list.insert(tk.END, "  No host auto-discovered yet — type IP:Port below or retry Scan.")
                         else:
                             for idx, peer in enumerate(peers):
-                                tag = "⚡ Cable" if peer["link_local"] else "📶 Wi-Fi"
+                                pkind = peer.get("kind", "tcp")
+                                if pkind in ("mobile", "pc_mobile_relay"):
+                                    tag = "📱 Phone/Room"
+                                elif peer["link_local"]:
+                                    tag = "⚡ Cable"
+                                else:
+                                    tag = "📶 Laptop"
                                 mode_tag = " [960]" if peer.get("chess960") else ""
                                 peer_list.insert(tk.END, f" {tag}{mode_tag} | {peer['host_name']} ({peer['ip']}:{peer['port']})")
                             addr_var.set(f"{peers[0]['ip']}:{peers[0]['port']}")
@@ -635,6 +645,31 @@ class UIDialogsMixin:
                 except ValueError as exc:
                     messagebox.showerror("Invalid Address", str(exc), parent=dialog)
                     return
+
+                sel_p = selected_peer_info.get("peer")
+                if (
+                    sel_p
+                    and sel_p.get("ip") == h
+                    and int(sel_p.get("port", 0)) == p
+                    and sel_p.get("kind") in ("mobile", "pc_mobile_relay")
+                ):
+                    http_url = f"http://{h}:{p}"
+                    relay_url_var.set(http_url)
+                    try:
+                        rms = list_http_rooms(http_url, timeout=2.5)
+                    except Exception:
+                        rms = sel_p.get("rooms") or []
+                    if rms:
+                        code = rms[0].get("code", "")
+                        if code:
+                            dialog.destroy()
+                            self.join_http_room_game(http_url, code, player_name=nick_var.get())
+                            return
+                    show_tab("room")
+                    refresh_rooms()
+                    messagebox.showinfo("Phone Host Found", f"Connected to {http_url}. Ask the phone host to tap 'Create Room' or click Scan Rooms.", parent=dialog)
+                    return
+
                 dialog.destroy()
                 self.join_lan_game(h, p, player_name=nick_var.get())
 
@@ -765,13 +800,37 @@ class UIDialogsMixin:
 
             def refresh_rooms():
                 room_list.delete(0, tk.END)
-                room_list.insert(tk.END, "  Checking rooms...")
+                room_list.insert(tk.END, "  Scanning Phone Hotspots & Room Relays...")
 
                 def _w():
+                    bases = []
+                    typed_base = (relay_url_var.get() or "").strip()
+                    if typed_base:
+                        bases.append((typed_base, "Configured"))
+                    if getattr(self, "_mobile_port", None):
+                        local_b = f"http://127.0.0.1:{self._mobile_port}"
+                        if all(b[0] != local_b for b in bases):
+                            bases.append((local_b, "This PC"))
                     try:
-                        items = list_http_rooms(relay_url_var.get() or f"http://127.0.0.1:{getattr(self, '_mobile_port', 8080)}")
+                        for rel in discover_room_relays(timeout=0.75):
+                            u = rel.get("url", "")
+                            if u and all(b[0] != u for b in bases):
+                                bases.append((u, rel.get("host") or u))
                     except Exception:
-                        items = []
+                        pass
+
+                    items = []
+                    first_live_url = None
+                    for base_u, host_lbl in bases:
+                        try:
+                            rms = list_http_rooms(base_u, timeout=1.5)
+                            if first_live_url is None and base_u != typed_base:
+                                first_live_url = base_u
+                            for rm in rms:
+                                items.append({**rm, "relay_url": base_u, "relay_host": host_lbl})
+                        except Exception:
+                            pass
+
                     if not dialog.winfo_exists():
                         return
 
@@ -780,12 +839,18 @@ class UIDialogsMixin:
                         room_items.extend(items)
                         room_list.delete(0, tk.END)
                         if not items:
+                            if first_live_url and not typed_base:
+                                relay_url_var.set(first_live_url)
                             room_list.insert(tk.END, "  No open rooms yet — Host one above or type code below.")
                         else:
                             for rm in items:
                                 st_tag = "In Game" if rm.get("guestJoined") else "Open"
-                                room_list.insert(tk.END, f" [{rm['code']}] {rm['hostName']} ({rm['timeControl']}) - {st_tag}")
+                                room_list.insert(
+                                    tk.END,
+                                    f" [{rm['code']}] {rm['hostName']} ({rm['timeControl']}) @ {rm['relay_host']} - {st_tag}"
+                                )
                             room_code_var.set(items[0]["code"])
+                            relay_url_var.set(items[0]["relay_url"])
 
                     dialog.after(0, _apply)
 
@@ -794,7 +859,12 @@ class UIDialogsMixin:
             def on_select_room(_ev=None):
                 sel = room_list.curselection()
                 if sel and sel[0] < len(room_items):
-                    room_code_var.set(room_items[sel[0]]["code"])
+                    chosen_rm = room_items[sel[0]]
+                    room_code_var.set(chosen_rm["code"])
+                    if chosen_rm.get("relay_url"):
+                        relay_url_var.set(chosen_rm["relay_url"])
+
+            tab_room_btn.config(command=lambda: (show_tab("room"), refresh_rooms()))
 
             room_list.bind("<<ListboxSelect>>", on_select_room)
             tk.Button(
