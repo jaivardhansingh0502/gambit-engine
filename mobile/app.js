@@ -31,10 +31,24 @@
   };
 
   const DIFFICULTY_CFG = {
-    "Easy (Depth 2)": { depth: 2, ms: 400 },
-    "Medium (Depth 4)": { depth: 4, ms: 1300 },
-    "Hard (Depth 5)": { depth: 5, ms: 2400 },
+    "Rookie Leo (650)": { depth: 1, ms: 250, elo: 650, style: "balanced", blunderRate: 0.35 },
+    "Tactician Mira (1050)": { depth: 2, ms: 450, elo: 1050, style: "aggressive", blunderRate: 0.16 },
+    "Tal Bot (1450)": { depth: 3, ms: 950, elo: 1450, style: "aggressive", blunderRate: 0.05 },
+    "Iron Tigran (1550)": { depth: 3, ms: 1050, elo: 1550, style: "defensive", blunderRate: 0.04 },
+    "Endgame Aria (1750)": { depth: 4, ms: 1600, elo: 1750, style: "balanced", blunderRate: 0.0 },
+    "Grandmaster Rex (2050)": { depth: 5, ms: 2400, elo: 2050, style: "balanced", blunderRate: 0.0 },
+    "Easy (Depth 2)": { depth: 2, ms: 400, elo: 900, style: "balanced", blunderRate: 0.18 },
+    "Medium (Depth 4)": { depth: 4, ms: 1300, elo: 1450, style: "balanced", blunderRate: 0.0 },
+    "Hard (Depth 5)": { depth: 5, ms: 2400, elo: 1950, style: "balanced", blunderRate: 0.0 },
   };
+
+  function computeEloUpdate(playerElo, oppElo, score, kFactor = 32) {
+    const p = Math.max(100, Math.round(playerElo || 1200));
+    const o = Math.max(100, Math.round(oppElo || 1200));
+    const expected = 1.0 / (1.0 + Math.pow(10, (o - p) / 400));
+    const delta = Math.round(kFactor * (score - expected));
+    return { newElo: Math.max(100, p + delta), delta };
+  }
 
   // ---------------- SETTINGS & STORAGE ----------------
   const LS_SETTINGS_KEY = "gambit_mobile_settings_v1";
@@ -53,9 +67,13 @@
     autoFlipPvp: false,
     playerName: "Mobile",
     wifiServerUrl: "",
+    eloRating: 1200,
+    eloPeak: 1200,
     puzzleSolved: 0,
     puzzleStreak: 0,
     puzzleBestStreak: 0,
+    puzzleRushBest: 0,
+    puzzleSurvivalBest: 0,
   };
 
   let settings = loadSettings();
@@ -315,6 +333,11 @@
   let trainIndex = 0;
   let activePuzzle = null;
   let puzzleStepIdx = 0;
+  let rushActive = false;
+  let rushScore = 0;
+  let rushStrikes = 0;
+  let rushEndsAt = 0;
+  let rushTimer = null;
   let coordTargetSq = "";
   let coordScore = 0;
   let coordEndsAt = 0;
@@ -547,6 +570,20 @@
     else if (liveStatus === "RESIGNED_WHITE" || liveStatus === "TIMEOUT_WHITE") resStr = "0-1";
     else if (liveStatus === "RESIGNED_BLACK" || liveStatus === "TIMEOUT_BLACK") resStr = "1-0";
 
+    let eloInfo = null;
+    if (gameMode === "PvAI") {
+      const score = resStr === "1/2-1/2"
+        ? 0.5
+        : ((humanColor === "WHITE" && resStr === "1-0") || (humanColor === "BLACK" && resStr === "0-1") ? 1.0 : 0.0);
+      const cfg = DIFFICULTY_CFG[settings.difficulty] || DIFFICULTY_CFG["Medium (Depth 4)"];
+      eloInfo = computeEloUpdate(settings.eloRating || 1200, cfg.elo || 1450, score);
+      settings.eloRating = eloInfo.newElo;
+      settings.eloPeak = Math.max(settings.eloPeak || 1200, eloInfo.newElo);
+      saveSettings();
+      const sign = eloInfo.delta >= 0 ? "+" : "";
+      document.getElementById("evalReadout").textContent = `Elo ${eloInfo.newElo} (${sign}${eloInfo.delta})`;
+    }
+
     saveCompletedGame({
       date: new Date().toISOString().slice(0, 16).replace("T", " "),
       mode: gameMode,
@@ -556,6 +593,8 @@
       san: sanHistory.join(" "),
       fen: game.getFen(),
       humanColor,
+      eloAfter: eloInfo ? eloInfo.newElo : undefined,
+      opponentBot: gameMode === "PvAI" ? settings.difficulty : undefined,
     });
   }
 
@@ -579,6 +618,8 @@
         depth: cfg.depth,
         timeLimitMs: cfg.ms,
         useBook: !game.isChess960,
+        style: gameMode === "PvAI" ? (cfg.style || "balanced") : "balanced",
+        blunderRate: gameMode === "PvAI" ? (cfg.blunderRate || 0) : 0,
       })
         .then((res) => {
           aiThinking = false;
@@ -648,11 +689,61 @@
   }
 
   // ---------------- TRAINING SUITE ----------------
-  function startTrainingItem(idx = trainIndex) {
+  function stopRushTimer() {
+    if (rushTimer) { clearInterval(rushTimer); rushTimer = null; }
+  }
+
+  function getTrainingDeck(category) {
+    if (category === "Endgames") return ENDGAME_DRILLS;
+    if (category === "Openings") return OPENING_DRILLS;
+    if (category === "Puzzle Rush" || category === "Survival") {
+      const rank = { Easy: 0, Medium: 1, Hard: 2 };
+      return [...PUZZLES, ...ENDGAME_DRILLS].sort(
+        (a, b) => (rank[a.difficulty] ?? 1) - (rank[b.difficulty] ?? 1)
+      );
+    }
+    return PUZZLES;
+  }
+
+  function finishRushSession(reason) {
+    stopRushTimer();
+    rushActive = false;
+    if (trainCategory === "Puzzle Rush") {
+      settings.puzzleRushBest = Math.max(settings.puzzleRushBest || 0, rushScore);
+    } else if (trainCategory === "Survival") {
+      settings.puzzleSurvivalBest = Math.max(settings.puzzleSurvivalBest || 0, rushScore);
+    }
+    saveSettings();
+    updateTrainingStatsUi();
+    const bestVal = trainCategory === "Puzzle Rush" ? settings.puzzleRushBest : settings.puzzleSurvivalBest;
+    updateTrainingCard(`🏁 <strong>${trainCategory} Over</strong> (${reason}) — Score: <strong>${rushScore}</strong> (Best: <strong>${bestVal}</strong>). Tap <strong>▶ Start / Retry</strong>!`);
+    playWoodSound("gameover");
+  }
+
+  function updateRushBanner(extra = "") {
+    if (gameMode !== "Puzzle" || !rushActive) return;
+    const lives = "❤️".repeat(Math.max(0, 3 - rushStrikes)) + "🖤".repeat(Math.min(3, rushStrikes));
+    if (trainCategory === "Puzzle Rush") {
+      const rem = Math.max(0, Math.ceil((rushEndsAt - Date.now()) / 1000));
+      if (rem <= 0) {
+        finishRushSession("Time's Up!");
+        return;
+      }
+      const m = Math.floor(rem / 60);
+      const s = String(rem % 60).padStart(2, "0");
+      updateTrainingCard(`🔥 Rush <strong>${rushScore}</strong> · ⏱ <strong>${m}:${s}</strong> · ${lives}${extra ? "<br>" + extra : ""}`);
+    } else if (trainCategory === "Survival") {
+      updateTrainingCard(`❤️ Survival <strong>${rushScore}</strong> · ${lives}${extra ? "<br>" + extra : ""}`);
+    }
+  }
+
+  function startTrainingItem(idx = trainIndex, opts = {}) {
     stopCoordTimer();
     hintArrows = [];
     selectedSq = null;
     if (trainCategory === "Coord") {
+      stopRushTimer();
+      rushActive = false;
       game.setFen(STANDARD_START_FEN);
       initialFen = STANDARD_START_FEN;
       moveHistory = []; sanHistory = []; capturedPieces = [];
@@ -665,11 +756,22 @@
       return;
     }
 
-    const deck = trainCategory === "Endgames"
-      ? ENDGAME_DRILLS
-      : trainCategory === "Openings"
-      ? OPENING_DRILLS
-      : PUZZLES;
+    const isRushMode = trainCategory === "Puzzle Rush" || trainCategory === "Survival";
+    if (isRushMode && !opts.continueRush) {
+      stopRushTimer();
+      rushActive = true;
+      rushScore = 0;
+      rushStrikes = 0;
+      rushEndsAt = Date.now() + 180000;
+      if (trainCategory === "Puzzle Rush") {
+        rushTimer = setInterval(() => updateRushBanner(), 500);
+      }
+    } else if (!isRushMode) {
+      stopRushTimer();
+      rushActive = false;
+    }
+
+    const deck = getTrainingDeck(trainCategory);
     trainIndex = ((idx % deck.length) + deck.length) % deck.length;
     activePuzzle = deck[trainIndex];
     puzzleStepIdx = 0;
@@ -680,12 +782,15 @@
     liveStatus = game.getStatus();
     lastMoveUci = "";
     resetTimeline();
-    updateTrainingCard(`<strong>${activePuzzle.title}</strong> (${activePuzzle.difficulty}) — ${activePuzzle.theme}. Play for <strong>${game.turn === "w" ? "White" : "Black"}</strong>!`);
+    const promptLine = `<strong>${activePuzzle.title}</strong> (${activePuzzle.difficulty}) — Play for <strong>${game.turn === "w" ? "White" : "Black"}</strong>`;
+    if (isRushMode && rushActive) updateRushBanner(promptLine);
+    else updateTrainingCard(`${promptLine} (${activePuzzle.theme}).`);
     renderAll();
   }
 
   function handlePuzzleMoveFeedback(playedUci) {
     if (!activePuzzle) return;
+    const isRushMode = (trainCategory === "Puzzle Rush" || trainCategory === "Survival") && rushActive;
     const expected = activePuzzle.moves[puzzleStepIdx];
     if (playedUci.slice(0, expected.length) === expected) {
       puzzleStepIdx++;
@@ -693,9 +798,21 @@
         settings.puzzleSolved++;
         settings.puzzleStreak++;
         settings.puzzleBestStreak = Math.max(settings.puzzleBestStreak, settings.puzzleStreak);
+        if (isRushMode) {
+          rushScore++;
+          if (trainCategory === "Puzzle Rush") settings.puzzleRushBest = Math.max(settings.puzzleRushBest || 0, rushScore);
+          else settings.puzzleSurvivalBest = Math.max(settings.puzzleSurvivalBest || 0, rushScore);
+        }
         saveSettings();
-        updateTrainingCard(`✅ <strong>Solved!</strong> ${activePuzzle.title} complete! Tap <strong>Next ▶</strong> for the next challenge.`);
         updateTrainingStatsUi();
+        if (isRushMode) {
+          updateRushBanner(`✅ Solved <strong>${activePuzzle.title}</strong>!`);
+          setTimeout(() => {
+            if (gameMode === "Puzzle" && rushActive) startTrainingItem(trainIndex + 1, { continueRush: true });
+          }, 420);
+        } else {
+          updateTrainingCard(`✅ <strong>Solved!</strong> ${activePuzzle.title} complete! Tap <strong>Next ▶</strong> for the next challenge.`);
+        }
         return;
       }
       // Opponent reply move
@@ -721,9 +838,21 @@
               settings.puzzleSolved++;
               settings.puzzleStreak++;
               settings.puzzleBestStreak = Math.max(settings.puzzleBestStreak, settings.puzzleStreak);
+              if (isRushMode) {
+                rushScore++;
+                if (trainCategory === "Puzzle Rush") settings.puzzleRushBest = Math.max(settings.puzzleRushBest || 0, rushScore);
+                else settings.puzzleSurvivalBest = Math.max(settings.puzzleSurvivalBest || 0, rushScore);
+              }
               saveSettings();
-              updateTrainingCard(`✅ <strong>Solved!</strong> Tap <strong>Next ▶</strong>.`);
               updateTrainingStatsUi();
+              if (isRushMode) {
+                updateRushBanner(`✅ Solved!`);
+                setTimeout(() => {
+                  if (gameMode === "Puzzle" && rushActive) startTrainingItem(trainIndex + 1, { continueRush: true });
+                }, 420);
+              } else {
+                updateTrainingCard(`✅ <strong>Solved!</strong> Tap <strong>Next ▶</strong>.`);
+              }
             } else {
               updateTrainingCard(`Your turn — find the winning continuation!`);
             }
@@ -733,6 +862,18 @@
       }, 420);
     } else {
       settings.puzzleStreak = 0;
+      if (isRushMode) {
+        rushStrikes++;
+        if (rushStrikes >= 3) {
+          finishRushSession("3 Strikes Used!");
+          return;
+        }
+        updateRushBanner(`❌ Wrong! ${3 - rushStrikes} lives left.`);
+        setTimeout(() => {
+          if (gameMode === "Puzzle" && rushActive) startTrainingItem(trainIndex + 1, { continueRush: true });
+        }, 420);
+        return;
+      }
       saveSettings();
       updateTrainingStatsUi();
       updateTrainingCard(`❌ Not quite! Tap <strong>◀ Back</strong> or <strong>▶ Start / Retry</strong> and try again.`);
@@ -770,7 +911,7 @@
 
   function updateTrainingStatsUi() {
     document.getElementById("trainStats").textContent =
-      `Solved: ${settings.puzzleSolved} | Streak: ${settings.puzzleStreak} (Best ${settings.puzzleBestStreak})`;
+      `Solved: ${settings.puzzleSolved} | Streak: ${settings.puzzleStreak} | Rush: ${settings.puzzleRushBest || 0} | Surv: ${settings.puzzleSurvivalBest || 0}`;
   }
 
   // ---------------- WI-FI / HOTSPOT & CROSS-DEVICE RELAY ----------------
@@ -904,10 +1045,32 @@
     });
   }
 
+  let activeWifiInviteUrl = "";
+
+  function showWifiQrInvite(url, titleText) {
+    const box = document.getElementById("wifiQrBox");
+    const svgBox = document.getElementById("wifiQrSvg");
+    const urlEl = document.getElementById("wifiQrUrl");
+    const titleEl = document.getElementById("wifiQrTitle");
+    if (!box || !svgBox) return;
+    activeWifiInviteUrl = url || "";
+    if (!url) {
+      box.classList.add("hidden");
+      return;
+    }
+    if (titleEl) titleEl.textContent = titleText || "Scan QR to Join";
+    if (urlEl) urlEl.textContent = url;
+    if (window.GambitQR && typeof window.GambitQR.renderQrSvg === "function") {
+      svgBox.innerHTML = window.GambitQR.renderQrSvg(url, 116);
+    }
+    box.classList.remove("hidden");
+  }
+
   async function createWifiRoom() {
     syncWifiPrefsFromInputs();
     const nativePlugin = getNativeHotspotPlugin();
     let shareIpsMsg = "";
+    let resolvedShareBase = "";
     const explicitUrl = (document.getElementById("wifiServerUrl")?.value || "").trim();
 
     if (nativePlugin && (!explicitUrl || explicitUrl.includes("127.0.0.1") || explicitUrl.includes("localhost"))) {
@@ -915,9 +1078,13 @@
         const srv = await nativePlugin.startServer({ port: 8080 });
         activeNativeServerUrl = `http://127.0.0.1:${srv.port}`;
         const ips = Array.isArray(srv.ips) ? srv.ips : [];
-        const shareUrl = ips.length ? `http://${ips[0]}:${srv.port}` : (srv.primaryUrl || activeNativeServerUrl);
-        shareIpsMsg = `<br>Hotspot/Wi-Fi IP: <strong style="color:var(--accent-soft)">${shareUrl}</strong>`;
+        resolvedShareBase = ips.length ? `http://${ips[0]}:${srv.port}` : (srv.primaryUrl || activeNativeServerUrl);
+        shareIpsMsg = `<br>Hotspot/Wi-Fi IP: <strong style="color:var(--accent-soft)">${resolvedShareBase}</strong>`;
       } catch {}
+    } else if (explicitUrl) {
+      resolvedShareBase = /^https?:\/\//i.test(explicitUrl) ? explicitUrl.replace(/\/+$/, "") : `http://${explicitUrl.replace(/\/+$/, "")}`;
+    } else if (window.location && /^https?:/i.test(window.location.protocol)) {
+      resolvedShareBase = window.location.origin;
     }
 
     try {
@@ -951,9 +1118,13 @@
       document.getElementById("wifiRoomInput").value = wifiRoomCode;
       document.getElementById("wifiInfo").innerHTML =
         `🏠 Room <strong style="color:var(--accent-soft)">${wifiRoomCode}</strong> (${data.timeControl}) ready! You are <strong>${wifiMyColor}</strong>.${shareIpsMsg}`;
+      if (resolvedShareBase) {
+        showWifiQrInvite(`${resolvedShareBase}/?room=${wifiRoomCode}`, `Room ${wifiRoomCode} — Scan QR`);
+      }
       startNewGameState({ mode: "WIFI", fen: STANDARD_START_FEN, keepWifi: true });
       startWifiPolling();
     } catch {
+      showWifiQrInvite("");
       document.getElementById("wifiInfo").innerHTML =
         `⚠️ Could not start Wi-Fi room. Connect to Hotspot/Wi-Fi and check Host URL.`;
     }
@@ -1726,11 +1897,22 @@
       wifiRoomCode = "";
       wifiPingMs = null;
       activeNativeServerUrl = "";
+      showWifiQrInvite("");
       const np = getNativeHotspotPlugin();
       if (np) { try { np.stopServer(); } catch {} }
       document.getElementById("wifiInfo").textContent = "Disconnected from Wi-Fi room.";
       startNewGameState({ mode: "PvAI" });
     };
+    const copyInvBtn = document.getElementById("btnCopyWifiInvite");
+    if (copyInvBtn) {
+      copyInvBtn.onclick = () => {
+        if (activeWifiInviteUrl) {
+          navigator.clipboard?.writeText(activeWifiInviteUrl).catch(() => {});
+          copyInvBtn.textContent = "✓ Copied!";
+          setTimeout(() => { copyInvBtn.textContent = "📋 Copy Invite Link"; }, 1400);
+        }
+      };
+    }
     document.getElementById("btnWifiTakeback").onclick = () => {
       if (gameMode === "WIFI" && wifiRoomCode && moveHistory.length > 0 && !isGameOverStatus(liveStatus)) {
         sendWifiEvent("TAKEBACK_REQ");
@@ -1844,7 +2026,8 @@
       }
     }
     document.getElementById("statsSummary").innerHTML =
-      `Games Saved: <strong>${games.length}</strong> | PvAI W-L-D: <strong>${wins}-${losses}-${draws}</strong> | Puzzles Solved: <strong>${settings.puzzleSolved}</strong>`;
+      `Elo: <strong>${settings.eloRating || 1200}</strong> (Peak <strong>${settings.eloPeak || 1200}</strong>) | Games: <strong>${games.length}</strong> (PvAI <strong>${wins}-${losses}-${draws}</strong>)<br>` +
+      `Puzzles: <strong>${settings.puzzleSolved}</strong> | Rush Best: <strong>${settings.puzzleRushBest || 0}</strong> | Survival Best: <strong>${settings.puzzleSurvivalBest || 0}</strong>`;
 
     const listEl = document.getElementById("savedGamesList");
     listEl.innerHTML = games.length === 0
@@ -1908,4 +2091,23 @@
   bindUiEvents();
   initPwa();
   startNewGameState({ mode: "PvAI", fen: STANDARD_START_FEN });
+
+  try {
+    const qp = new URLSearchParams(window.location.search || "");
+    const roomParam = (qp.get("room") || "").trim().toUpperCase();
+    const relayParam = (qp.get("relay") || "").trim();
+    if (relayParam) {
+      document.getElementById("wifiServerUrl").value = relayParam;
+      settings.wifiServerUrl = relayParam;
+      saveSettings();
+    }
+    if (roomParam) {
+      document.querySelectorAll(".mode-tab").forEach((x) => x.classList.toggle("active", x.dataset.mode === "WIFI"));
+      gameMode = "WIFI";
+      switchPanelTab("wifi");
+      document.getElementById("wifiRoomInput").value = roomParam;
+      renderStatus();
+      setTimeout(() => joinWifiRoom(), 200);
+    }
+  } catch {}
 })();

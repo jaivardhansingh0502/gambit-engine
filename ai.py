@@ -1,3 +1,4 @@
+import random
 import subprocess
 import time
 
@@ -185,6 +186,55 @@ def _run_cpp_search_command(engine, cmd_prefix, depth, time_limit_ms):
 
 def get_cpp_best_move(engine, depth=5, time_limit_ms=1500):
     return _run_cpp_search_command(engine, "BEST_MOVE", depth, time_limit_ms)
+
+
+def choose_personality_cpp_move(engine, board_before, profile, rng=None):
+    """Pick a C++ search move shaped by bot personality (elo/blunder_rate/style)."""
+    depth = int((profile or {}).get("depth", 4))
+    time_ms = int(float((profile or {}).get("time_limit", 1.5)) * 1000)
+    style = str((profile or {}).get("style", "balanced"))
+    blunder_rate = float((profile or {}).get("blunder_rate", 0.0))
+
+    if blunder_rate <= 0.0 and style in ("balanced", "master", "endgame"):
+        return get_cpp_best_move(engine, depth=depth, time_limit_ms=time_ms)
+
+    try:
+        candidates = get_multi_pv_with_engine(engine, k=4, depth=depth, time_limit_ms=time_ms)
+    except Exception:
+        candidates = []
+    if not candidates:
+        return get_cpp_best_move(engine, depth=depth, time_limit_ms=time_ms)
+
+    gen = rng or random
+    best_mv, best_sc = candidates[0]
+    if blunder_rate > 0.0 and len(candidates) >= 2 and gen.random() < blunder_rate:
+        sub_pool = candidates[1:3]
+        picked_mv, picked_sc = gen.choice(sub_pool)
+        return picked_mv, picked_sc, len(candidates)
+
+    if style in ("aggressive", "defensive") and len(candidates) >= 2 and board_before:
+        scored = []
+        for mv, sc in candidates:
+            if best_sc - sc > 45:
+                continue
+            sr, sc_c = 8 - int(mv[1]), ord(mv[0]) - ord("a")
+            er, ec_c = 8 - int(mv[3]), ord(mv[2]) - ord("a")
+            target = board_before[er][ec_c]
+            attacker = board_before[sr][sc_c]
+            is_cap = target not in (".", " ")
+            is_castle = attacker in ("K", "k") and abs(ec_c - sc_c) >= 2
+            forward = (sr - er) if attacker.isupper() else (er - sr)
+            bonus = 0
+            if style == "aggressive":
+                bonus = (18 if is_cap else 0) + max(0, forward) * 4
+            elif style == "defensive":
+                bonus = (20 if is_castle else 0) - (8 if is_cap else 0)
+            scored.append((sc + bonus, mv, sc))
+        if scored:
+            scored.sort(key=lambda item: -item[0])
+            return scored[0][1], scored[0][2], len(candidates)
+
+    return best_mv, best_sc, len(candidates)
 
 def analyze_position_with_engine(engine, depth=3, time_limit_ms=150):
     return _run_cpp_search_command(engine, "ANALYZE_MOVE", depth, time_limit_ms)

@@ -125,9 +125,28 @@ TRAINING_PACKS = {
     "Openings": OPENING_DRILLS,
 }
 
+_DIFF_ORDER = {"Easy": 0, "Beginner": 0, "Intermediate": 1, "Medium": 1, "Advanced": 2, "Hard": 2}
+
+
+def get_puzzle_rush_deck(rng=None):
+    """Return puzzles + endgame tactics sorted from Easy to Hard (shuffled per tier if rng is provided)."""
+    pool = list(PUZZLES) + list(ENDGAME_DRILLS)
+    buckets = {0: [], 1: [], 2: []}
+    for item in pool:
+        buckets[_DIFF_ORDER.get(item.get("difficulty", "Medium"), 1)].append(item)
+    deck = []
+    for k in (0, 1, 2):
+        part = list(buckets[k])
+        if rng is not None:
+            rng.shuffle(part)
+        deck.extend(part)
+    return deck
+
 
 def get_training_deck(category="Tactics"):
-    """Return drill/puzzle list for Tactics, Endgames, Openings, or All."""
+    """Return drill/puzzle list for Tactics, Endgames, Openings, Puzzle Rush, Survival, or All."""
+    if category in ("Puzzle Rush", "Survival"):
+        return get_puzzle_rush_deck()
     if category == "All":
         return list(PUZZLES) + list(ENDGAME_DRILLS) + list(OPENING_DRILLS)
     return list(TRAINING_PACKS.get(category, PUZZLES))

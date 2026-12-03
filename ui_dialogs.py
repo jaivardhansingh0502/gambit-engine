@@ -28,6 +28,8 @@ from lan_net import (
     list_serial_ports,
     parse_lan_address,
 )
+from mobile_server import InternetTunnelManager, start_mobile_server
+from qr_utils import encode_qr_matrix
 from themes import (
     BOARD_THEMES,
     GAME_MODE_LABELS,
@@ -41,6 +43,29 @@ from themes import (
     TIME_CONTROLS,
     format_status_text,
 )
+
+
+def _draw_qr_canvas(canvas, text, size_px=156):
+    canvas.delete("all")
+    canvas.configure(width=size_px, height=size_px, bg="#FFFFFF")
+    if not text:
+        return
+    try:
+        matrix = encode_qr_matrix(str(text))
+    except Exception:
+        return
+    n = len(matrix)
+    quiet = 2
+    total = n + quiet * 2
+    cell = max(2.0, size_px / total)
+    offset = (size_px - cell * n) / 2.0
+    for r, row in enumerate(matrix):
+        y0 = offset + r * cell
+        y1 = y0 + cell
+        for c, bit in enumerate(row):
+            if bit:
+                x0 = offset + c * cell
+                canvas.create_rectangle(x0, y0, x0 + cell, y1, fill="#0F172A", outline="")
 
 
 def _center_modal(root, dialog):
@@ -86,13 +111,16 @@ class UIDialogsMixin:
             tk.Label(
                 stats_card,
                 text=(
-                    f"Total Saved: {stats['total']}   |   "
-                    f"PvAI W-D-L: {stats['wins']}-{stats['draws']}-{stats['losses']}   |   "
-                    f"Win Rate: {stats['win_rate']:.1f}%"
+                    f"Saved: {stats['total']}  |  "
+                    f"PvAI W-D-L: {stats['wins']}-{stats['draws']}-{stats['losses']} ({stats['win_rate']:.1f}%)  |  "
+                    f"Elo: {getattr(self, 'elo_rating', 1200)} (Peak {getattr(self, 'elo_peak', 1200)})\n"
+                    f"Rush Best: {getattr(self, 'puzzle_rush_best', 0)}  |  "
+                    f"Survival Best: {getattr(self, 'puzzle_survival_best', 0)}"
                 ),
                 font=("Segoe UI", 9, "bold"),
                 fg=t["accent_soft"],
-                bg=t["card"]
+                bg=t["card"],
+                justify="center",
             ).pack(fill="x")
 
             list_frame = tk.Frame(dialog, bg=t["list_bg"], highlightthickness=1, highlightbackground=t["border"])
@@ -762,6 +790,53 @@ class UIDialogsMixin:
                 bg=t["list_bg"], fg=t["text"], insertbackground=t["text"], relief="flat", bd=5
             ).pack(fill="x", pady=(2, 8))
 
+            hosted_room_state = {"code": "", "share_url": ""}
+            qr_share_box = tk.Frame(
+                room_card, bg=t["list_bg"], highlightbackground=t["border"], highlightthickness=1, padx=8, pady=6
+            )
+            qr_canvas = tk.Canvas(qr_share_box, width=124, height=124, bg="#FFFFFF", highlightthickness=0)
+            qr_canvas.pack(side="left", padx=(0, 10))
+            qr_info_col = tk.Frame(qr_share_box, bg=t["list_bg"])
+            qr_info_col.pack(side="left", fill="both", expand=True)
+            qr_title_lbl = tk.Label(
+                qr_info_col, text="Scan QR or Open Link", font=("Segoe UI", 9, "bold"),
+                fg=t["accent_soft"], bg=t["list_bg"], anchor="w"
+            )
+            qr_title_lbl.pack(fill="x")
+            qr_url_var = tk.StringVar(value="")
+            tk.Entry(
+                qr_info_col, textvariable=qr_url_var, state="readonly", font=("Consolas", 8),
+                readonlybackground=t["card"], fg=t["text"], relief="flat", bd=4
+            ).pack(fill="x", pady=(4, 6))
+
+            def show_qr_invite(target_link, headline="Scan QR on Phone"):
+                qr_title_lbl.config(text=headline)
+                qr_url_var.set(target_link)
+                _draw_qr_canvas(qr_canvas, target_link, size_px=124)
+                if not qr_share_box.winfo_ismapped():
+                    qr_share_box.pack(fill="x", pady=(0, 8))
+                    _center_modal(self.root, dialog)
+
+            def copy_qr_invite():
+                link = qr_url_var.get().strip()
+                if link:
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(link)
+                    self.status_label.config(text=f"Copied invite: {link}")
+
+            qr_btn_row = tk.Frame(qr_info_col, bg=t["list_bg"])
+            qr_btn_row.pack(fill="x")
+            tk.Button(
+                qr_btn_row, text="📋 Copy Link", font=("Segoe UI", 8, "bold"),
+                bg=t["btn_bg"], fg=t["text"], relief="flat", bd=0, padx=8, pady=4,
+                cursor="hand2", command=copy_qr_invite
+            ).pack(side="left")
+            tk.Button(
+                qr_btn_row, text="✓ Play on Board", font=("Segoe UI", 8, "bold"),
+                bg=t["accent_green"], fg="#FFFFFF", relief="flat", bd=0, padx=8, pady=4,
+                cursor="hand2", command=dialog.destroy
+            ).pack(side="right")
+
             def do_host_room():
                 res = self.start_http_room_host(
                     base_url=relay_url_var.get(),
@@ -772,18 +847,70 @@ class UIDialogsMixin:
                 )
                 if res:
                     info, share_url = res
-                    dialog.destroy()
-                    messagebox.showinfo(
-                        "Cross-Play Room Ready",
-                        f"Room Code: {info['code']}\nColor: {info['hostColor']} | Clock: {info['timeControl']}\n\n"
-                        f"On Phone (Chrome/Safari/APK) or Friend's PC:\nOpen/Connect to: {share_url}\nEnter Room Code: {info['code']}"
-                    )
+                    hosted_room_state["code"] = info["code"]
+                    hosted_room_state["share_url"] = share_url
+                    room_code_var.set(info["code"])
+                    invite = f"{share_url.rstrip('/')}/?room={info['code']}"
+                    show_qr_invite(invite, headline=f"Room {info['code']} ({info['hostColor']}) — Scan QR")
 
+            def do_go_online():
+                mgr = getattr(self, "_tunnel_mgr", None)
+                if mgr is None:
+                    mgr = InternetTunnelManager()
+                    self._tunnel_mgr = mgr
+                if mgr.is_running() and mgr.public_url:
+                    pub = mgr.public_url.rstrip("/")
+                    code = hosted_room_state["code"] or room_code_var.get().strip().upper()
+                    invite = f"{pub}/?room={code}" if code else pub
+                    relay_url_var.set(pub)
+                    show_qr_invite(invite, headline=f"🌍 Worldwide Live{f' · Room {code}' if code else ''}")
+                    return
+
+                if not getattr(self, "_mobile_server", None):
+                    try:
+                        srv, port, _ = start_mobile_server(port=8080)
+                    except OSError:
+                        srv, port, _ = start_mobile_server(port=0)
+                    self._mobile_server = srv
+                    self._mobile_port = port
+
+                go_online_btn.config(state="disabled", text="⏳ Opening Internet Tunnel...")
+
+                def on_url(pub_url):
+                    if not dialog.winfo_exists():
+                        return
+                    def _apply():
+                        pub = pub_url.rstrip("/")
+                        relay_url_var.set(pub)
+                        code = hosted_room_state["code"] or room_code_var.get().strip().upper()
+                        invite = f"{pub}/?room={code}" if code else pub
+                        go_online_btn.config(state="normal", text="🌍 Worldwide Live (Copy/Refresh)")
+                        show_qr_invite(invite, headline=f"🌍 Worldwide Live{f' · Room {code}' if code else ''}")
+                    dialog.after(0, _apply)
+
+                def on_err(err_msg):
+                    if not dialog.winfo_exists():
+                        return
+                    def _apply():
+                        go_online_btn.config(state="normal", text="🌍 Go Online (Public Link + QR)")
+                        messagebox.showwarning("Go Online", err_msg, parent=dialog)
+                    dialog.after(0, _apply)
+
+                mgr.start(self._mobile_port, on_url=on_url, on_error=on_err)
+
+            host_action_row = tk.Frame(room_card, bg=t["card"])
+            host_action_row.pack(fill="x", pady=(0, 8))
             tk.Button(
-                room_card, text="🏠 Host Cross-Play Room (Auto-Starts PC Server)", font=("Segoe UI", 9, "bold"),
-                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, cursor="hand2",
+                host_action_row, text="🏠 Host Cross-Play Room", font=("Segoe UI", 9, "bold"),
+                bg=t["accent_blue"], fg="#FFFFFF", relief="flat", bd=0, pady=6, padx=10, cursor="hand2",
                 command=do_host_room
-            ).pack(fill="x", pady=(0, 8))
+            ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+            go_online_btn = tk.Button(
+                host_action_row, text="🌍 Go Online (Public Link + QR)", font=("Segoe UI", 9, "bold"),
+                bg="#0D9488", fg="#FFFFFF", relief="flat", bd=0, pady=6, padx=10, cursor="hand2",
+                command=do_go_online
+            )
+            go_online_btn.pack(side="left", fill="x", expand=True)
 
             rm_hdr = tk.Frame(room_card, bg=t["card"])
             rm_hdr.pack(fill="x")
@@ -961,6 +1088,8 @@ class UIDialogsMixin:
 
             for cat, desc, bgc in (
                 ("Tactics", "🧩 Tactics Puzzles (24 Curated Mates & Forks)", "#D97706"),
+                ("Puzzle Rush", f"🔥 Puzzle Rush (3-Min Speed · Best: {getattr(self, 'puzzle_rush_best', 0)})", "#DC2626"),
+                ("Survival", f"❤️ Puzzle Survival (3 Lives · Best: {getattr(self, 'puzzle_survival_best', 0)})", "#7C3AED"),
                 ("Endgames", "👑 Endgame Drills (Lucena / Ladder / Promotion)", t["accent_blue"]),
                 ("Openings", "📖 Opening Repertoire Trainer (White & Black)", t["accent_green"]),
             ):
@@ -1217,25 +1346,84 @@ class UIDialogsMixin:
 
             url_box = tk.Frame(dialog, bg=t["card"], highlightbackground=t["border"], highlightthickness=1, padx=12, pady=10)
             url_box.pack(fill="x", padx=22, pady=(0, 10))
-            for u in urls:
+            primary_url_var = tk.StringVar(value=urls[0])
+            url_row = tk.Frame(url_box, bg=t["card"])
+            url_row.pack(fill="x")
+            qr_canvas = tk.Canvas(url_row, width=138, height=138, bg="#FFFFFF", highlightthickness=0)
+            qr_canvas.pack(side="left", padx=(0, 12))
+            _draw_qr_canvas(qr_canvas, urls[0], size_px=138)
+            url_list_col = tk.Frame(url_row, bg=t["card"])
+            url_list_col.pack(side="left", fill="both", expand=True)
+            tk.Label(
+                url_list_col, text="Scan with Phone Camera:", font=("Segoe UI", 9, "bold"),
+                fg=t["text"], bg=t["card"], anchor="w"
+            ).pack(fill="x", pady=(0, 4))
+            primary_lbl = tk.Label(
+                url_list_col,
+                textvariable=primary_url_var,
+                font=("Consolas", 10, "bold"),
+                fg=t["accent_soft"],
+                bg=t["card"],
+                anchor="w",
+                wraplength=240,
+                justify="left",
+            )
+            primary_lbl.pack(fill="x", pady=2)
+            for u in urls[1:]:
                 tk.Label(
-                    url_box,
+                    url_list_col,
                     text=u,
-                    font=("Consolas", 11, "bold"),
-                    fg=t["accent_soft"],
+                    font=("Consolas", 9),
+                    fg=t["muted"],
                     bg=t["card"],
                     anchor="w",
-                ).pack(fill="x", pady=2)
+                ).pack(fill="x", pady=1)
 
             btns = tk.Frame(dialog, bg=t["sidebar"], padx=22)
             btns.pack(fill="x", pady=(0, 14))
 
             def copy_primary():
+                active_u = primary_url_var.get().strip() or urls[0]
                 self.root.clipboard_clear()
-                self.root.clipboard_append(urls[0])
-                self.status_label.config(text=f"Copied Mobile URL: {urls[0]}")
+                self.root.clipboard_append(active_u)
+                self.status_label.config(text=f"Copied Mobile URL: {active_u}")
+
+            def go_online_mobile():
+                mgr = getattr(self, "_tunnel_mgr", None)
+                if mgr is None:
+                    mgr = InternetTunnelManager()
+                    self._tunnel_mgr = mgr
+                if mgr.is_running() and mgr.public_url:
+                    pub = mgr.public_url.rstrip("/")
+                    primary_url_var.set(pub)
+                    _draw_qr_canvas(qr_canvas, pub, size_px=138)
+                    return
+                online_btn.config(state="disabled", text="⏳ Opening Public Link...")
+
+                def on_url(pub_url):
+                    if not dialog.winfo_exists():
+                        return
+                    def _apply():
+                        pub = pub_url.rstrip("/")
+                        primary_url_var.set(pub)
+                        _draw_qr_canvas(qr_canvas, pub, size_px=138)
+                        online_btn.config(state="normal", text="🌍 Worldwide Link Active!")
+                    dialog.after(0, _apply)
+
+                def on_err(err_msg):
+                    if not dialog.winfo_exists():
+                        return
+                    def _apply():
+                        online_btn.config(state="normal", text="🌍 Go Online (Different Wi-Fi / 5G)")
+                        messagebox.showwarning("Go Online", err_msg, parent=dialog)
+                    dialog.after(0, _apply)
+
+                mgr.start(port, on_url=on_url, on_error=on_err)
 
             def stop_srv():
+                mgr = getattr(self, "_tunnel_mgr", None)
+                if mgr:
+                    mgr.stop()
                 srv = getattr(self, "_mobile_server", None)
                 if srv:
                     try:
@@ -1259,6 +1447,19 @@ class UIDialogsMixin:
                 cursor="hand2",
                 command=copy_primary,
             ).pack(fill="x", pady=(0, 6))
+            online_btn = tk.Button(
+                btns,
+                text="🌍 Go Online (Different Wi-Fi / 5G)",
+                font=("Segoe UI", 9, "bold"),
+                bg="#0D9488",
+                fg="#FFFFFF",
+                relief="flat",
+                bd=0,
+                pady=6,
+                cursor="hand2",
+                command=go_online_mobile,
+            )
+            online_btn.pack(fill="x", pady=(0, 6))
             tk.Button(
                 btns,
                 text="🌐 Preview on This PC",

@@ -1,4 +1,4 @@
-const CACHE_NAME = "gambit-chess-mobile-v3";
+const CACHE_NAME = "gambit-chess-mobile-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const ASSETS = [
   "./chess_engine.js",
   "./ai_worker.js",
   "./puzzles_data.js",
+  "./qr.js",
   "./app.js",
   "./manifest.json",
   "./icons/icon-192.png",

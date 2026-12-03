@@ -36,17 +36,66 @@ TIME_CONTROLS = dict(DEFAULT_TIME_CONTROLS)
 
 SETTINGS_AUTO = "__AUTO__"
 
+BOT_PERSONALITIES = {
+    "Rookie Leo (650)": {
+        "elo": 650, "depth": 1, "time_limit": 0.25, "style": "casual", "blunder_rate": 0.35,
+        "tagline": "Friendly beginner bot that occasionally slips",
+    },
+    "Tactician Mira (1050)": {
+        "elo": 1050, "depth": 2, "time_limit": 0.45, "style": "tactical", "blunder_rate": 0.14,
+        "tagline": "Fast tactical bot that spots quick captures",
+    },
+    "Tal Bot (1450)": {
+        "elo": 1450, "depth": 4, "time_limit": 1.1, "style": "aggressive", "blunder_rate": 0.04,
+        "tagline": "Aggressive forward & sacrifice attacker",
+    },
+    "Iron Tigran (1550)": {
+        "elo": 1550, "depth": 4, "time_limit": 1.2, "style": "defensive", "blunder_rate": 0.02,
+        "tagline": "Solid defensive positional grinder",
+    },
+    "Endgame Aria (1750)": {
+        "elo": 1750, "depth": 5, "time_limit": 1.8, "style": "endgame", "blunder_rate": 0.0,
+        "tagline": "Loves clean endgames & accurate mop-up",
+    },
+    "Grandmaster Rex (2050)": {
+        "elo": 2050, "depth": 6, "time_limit": 2.5, "style": "master", "blunder_rate": 0.0,
+        "tagline": "Full C++ search power with opening book",
+    },
+}
+
 AI_DIFFICULTY_DEPTHS = {
     "Easy (Depth 2)": 2,
     "Medium (Depth 4)": 4,
     "Hard (Depth 6)": 6,
+    **{k: v["depth"] for k, v in BOT_PERSONALITIES.items()},
 }
 
 AI_DIFFICULTY_TIME_LIMITS = {
     "Easy (Depth 2)": 0.4,
     "Medium (Depth 4)": 1.5,
     "Hard (Depth 6)": 2.5,
+    **{k: v["time_limit"] for k, v in BOT_PERSONALITIES.items()},
 }
+
+_CLASSIC_ELOS = {
+    "Easy (Depth 2)": 800,
+    "Medium (Depth 4)": 1350,
+    "Hard (Depth 6)": 1850,
+}
+
+
+def get_bot_profile(difficulty_name):
+    """Return depth, time limit, Elo, style, and blunder_rate for any AI difficulty or named bot."""
+    if difficulty_name in BOT_PERSONALITIES:
+        return dict(BOT_PERSONALITIES[difficulty_name])
+    return {
+        "elo": _CLASSIC_ELOS.get(difficulty_name, 1350),
+        "depth": AI_DIFFICULTY_DEPTHS.get(difficulty_name, 4),
+        "time_limit": AI_DIFFICULTY_TIME_LIMITS.get(difficulty_name, 1.5),
+        "style": "balanced",
+        "blunder_rate": 0.0,
+        "tagline": difficulty_name,
+    }
 
 PIECE_STYLES = (
     "Vector Staunton",

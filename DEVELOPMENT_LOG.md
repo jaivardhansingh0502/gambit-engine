@@ -667,6 +667,25 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m unittest discover -s tests -v` — **60 / 60 tests passed (`OK` in 27.063s)**.
 - Rebuilt `dist\GambitChess.exe` (`13.7` MB) & `dist\GambitChess-Windows.zip` (`EXE_ALIVE_ISOLATED: True`).
 
+---
+
+## Milestone 30: QR Auto-Join, 1-Click Worldwide Play Tunnel, Personal Elo Rating, 6 Named AI Bots & Puzzle Rush / Survival
+
+### Implemented Features
+1. **Zero-Dependency QR Code Invite & Auto-Join (`qr_utils.py`, `mobile/qr.js`, `ui_dialogs.py`, `mobile/app.js`):**
+   - Built pure-Python stdlib ISO-18004 Byte-mode QR encoder (`encode_qr_matrix`) rendered onto Tkinter `Canvas` (`_draw_qr_canvas`) inside Desktop `open_lan_dialog()` Tab 2 (`Host Cross-Play Room`) and `open_mobile_dialog()`.
+   - Built pure-JS `GambitQR.renderQrSvg` rendered inside `#wifiQrBox` in `mobile/index.html` + `mobile/app.js`, and added `?room=<code>&relay=<url>` URL query auto-join in `mobile/app.js` BOOT.
+2. **1-Click "🌍 Go Online" Worldwide Play Tunnel (`mobile_server.py`, `ui_dialogs.py`, `ui.py`):**
+   - Added `extract_tunnel_url()` and `InternetTunnelManager` (`cloudflared` or Windows built-in `ssh -R 80:127.0.0.1:<port> nokey@localhost.run`), wired into Desktop `open_lan_dialog()` and `open_mobile_dialog()` with automatic tunnel teardown in `ui.py` `close()`.
+3. **Personal Gambit Elo Rating, 6 Named Bot Personalities & Puzzle Rush / Survival (`themes.py`, `chess_utils.py`, `ai.py`, `drills.py`, `ui.py`, `ui_dialogs.py`, `mobile/`):**
+   - Added `BOT_PERSONALITIES` (`Rookie Leo (650)`, `Tactician Mira (1050)`, `Tal Bot (1450)`, `Iron Tigran (1550)`, `Endgame Aria (1750)`, `Grandmaster Rex (2050)`), `get_bot_profile()`, and `choose_personality_cpp_move()` across Desktop and Mobile Web Worker (`mobile/ai_worker.js`), preserving full backwards compatibility with `Easy / Medium / Hard`.
+   - Added persistent `elo_rating` (default `1200`), `elo_peak`, `compute_elo_update()` (`K=32`) for completed PvAI matches, plus `Puzzle Rush` (3-Min + 3 Strikes) and `Survival` (Untimed + 3 Lives) modes (`get_puzzle_rush_deck()`) across Desktop (`ui.py`, `open_drill_picker_dialog`, `open_game_library`) and Mobile (`mobile/index.html`, `mobile/app.js`, `mobile/sw.js` `v4`).
+
+### Verification
+- `python -m py_compile qr_utils.py mobile_server.py themes.py chess_utils.py drills.py ai.py ui.py ui_dialogs.py build_app.py` — Passed.
+- `node --check mobile/app.js`, `mobile/ai_worker.js`, `mobile/qr.js`, and SVG QR + 36-drill Node tests — Passed.
+- `python -m unittest discover -s tests -v` — **62 / 62 tests passed (`OK` in 61.335s)**.
+
 
 
 

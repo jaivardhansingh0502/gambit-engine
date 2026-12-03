@@ -12,6 +12,7 @@ from ai import (
     AI,
     ExternalUCIEngine,
     analyze_position_with_engine,
+    choose_personality_cpp_move,
     get_cpp_best_move,
     get_engine_evaluation,
     get_fen,
@@ -29,6 +30,7 @@ from chess_utils import (
     build_pgn,
     calculate_accuracy,
     classify_cp_loss,
+    compute_elo_update,
     compute_game_outcome,
     compute_player_stats,
     detect_opening_name,
@@ -63,11 +65,13 @@ from lan_net import (
     get_local_ip_addresses,
     normalize_server_url,
 )
+from mobile_server import InternetTunnelManager
 from puzzles import PUZZLES
 from themes import (
     AI_DIFFICULTY_DEPTHS,
     AI_DIFFICULTY_TIME_LIMITS,
     BOARD_THEMES,
+    BOT_PERSONALITIES,
     GAME_MODE_LABELS,
     GAME_OVER_STATUSES,
     HUMAN_COLOR_BLACK,
@@ -90,6 +94,7 @@ from themes import (
     format_clock_time,
     format_status_text,
     get_board_geometry,
+    get_bot_profile,
     get_promotion_map,
     is_own_piece,
     notation_to_coords,
@@ -190,6 +195,16 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.puzzle_streak = 0
         self.puzzle_solved = int(saved_prefs.get("puzzle_solved", 0))
         self.puzzle_best_streak = int(saved_prefs.get("puzzle_best_streak", 0))
+        self.elo_rating = int(saved_prefs.get("elo_rating", 1200))
+        self.elo_peak = max(self.elo_rating, int(saved_prefs.get("elo_peak", 1200)))
+        self.puzzle_rush_best = int(saved_prefs.get("puzzle_rush_best", 0))
+        self.puzzle_survival_best = int(saved_prefs.get("puzzle_survival_best", 0))
+        self._rush_active = False
+        self._rush_score = 0
+        self._rush_strikes = 0
+        self._rush_end_time = 0.0
+        self._rush_after_id = None
+        self._tunnel_mgr = InternetTunnelManager()
         self.puzzle_feedback = ""
         self.hint_moves = []
 
@@ -1400,6 +1415,10 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                 "human_color": self.human_color,
                 "puzzle_solved": int(self.puzzle_solved),
                 "puzzle_best_streak": int(self.puzzle_best_streak),
+                "elo_rating": int(getattr(self, "elo_rating", 1200)),
+                "elo_peak": int(getattr(self, "elo_peak", 1200)),
+                "puzzle_rush_best": int(getattr(self, "puzzle_rush_best", 0)),
+                "puzzle_survival_best": int(getattr(self, "puzzle_survival_best", 0)),
                 "drill_solved": int(getattr(self, "drill_solved", 0)),
                 "external_uci_path": getattr(self, "external_uci_path", ""),
                 "external_uci_name": getattr(self, "external_uci_name", ""),
@@ -3583,6 +3602,23 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             "moves_count": len(self.move_history),
             "pgn": pgn_text,
         }
+        if self.game_mode == MODE_PVAI and outcome in ("WIN", "DRAW", "LOSS"):
+            score = 1.0 if outcome == "WIN" else (0.5 if outcome == "DRAW" else 0.0)
+            bot_name = self.difficulty_var.get()
+            bot_prof = get_bot_profile(bot_name)
+            new_elo, delta = compute_elo_update(self.elo_rating, bot_prof["elo"], score)
+            self.elo_rating = new_elo
+            if new_elo > self.elo_peak:
+                self.elo_peak = new_elo
+            record["elo_after"] = new_elo
+            record["elo_delta"] = delta
+            record["opponent_bot"] = bot_name
+            self._save_preferences()
+            if hasattr(self, "opening_label"):
+                sign = "+" if delta >= 0 else ""
+                self.opening_label.config(
+                    text=f"Elo: {new_elo} ({sign}{delta}) vs {bot_name}"
+                )
         if save_completed_game_record(record, path=self.games_path):
             self._game_saved = True
 
@@ -5075,11 +5111,19 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
                             ai_move = None
 
                     if ai_move is None:
-                        ai_move, _, _ = get_cpp_best_move(
-                            self.engine,
-                            depth=depth,
-                            time_limit_ms=time_limit_ms
-                        )
+                        if self.game_mode == MODE_PVAI:
+                            bot_prof = get_bot_profile(self.difficulty_var.get())
+                            ai_move, _, _ = choose_personality_cpp_move(
+                                self.engine,
+                                board_before,
+                                bot_prof,
+                            )
+                        else:
+                            ai_move, _, _ = get_cpp_best_move(
+                                self.engine,
+                                depth=depth,
+                                time_limit_ms=time_limit_ms
+                            )
 
                     if ai_move is None and moves_before:
                         ai_move = self.ai.find_best_move(
@@ -5279,9 +5323,21 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
             pz = deck[self.puzzle_index % len(deck)]
             status_msg = self.puzzle_feedback or f"Find best move ({pz['theme']})"
             cat_tag = getattr(self, "training_category", "Tactics")
-            self.opening_label.config(
-                text=f"{cat_tag} #{self.puzzle_index % len(deck) + 1}/{len(deck)}: {status_msg} · 🔥{self.puzzle_streak}"
-            )
+            if cat_tag in ("Puzzle Rush", "Survival") and getattr(self, "_rush_active", False):
+                strikes = int(getattr(self, "_rush_strikes", 0))
+                lives = ("❤️" * max(0, 3 - strikes)) + ("🖤" * min(3, strikes))
+                score = int(getattr(self, "_rush_score", 0))
+                if cat_tag == "Puzzle Rush":
+                    rem = max(0, int(round(self._rush_end_time - time.time())))
+                    mins, secs = divmod(rem, 60)
+                    hud = f"🔥 Rush {score} | ⏱ {mins}:{secs:02d} | {lives}"
+                else:
+                    hud = f"❤️ Survival {score} | {lives}"
+                self.opening_label.config(text=f"{hud} · {status_msg}")
+            else:
+                self.opening_label.config(
+                    text=f"{cat_tag} #{self.puzzle_index % len(deck) + 1}/{len(deck)}: {status_msg} · 🔥{self.puzzle_streak}"
+                )
             return
         if self.hint_moves:
             parts = []
@@ -5314,16 +5370,82 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
 
     # ---------------- PUZZLES, DRILLS, AUTO-PLAY & VARIATIONS ----------------
 
+    def _stop_rush_timer(self):
+        if getattr(self, "_rush_after_id", None) is not None:
+            try:
+                self.root.after_cancel(self._rush_after_id)
+            except Exception:
+                pass
+            self._rush_after_id = None
+
+    def _start_rush_session(self, category):
+        self._stop_rush_timer()
+        self._rush_active = True
+        self._rush_score = 0
+        self._rush_strikes = 0
+        self._rush_end_time = time.time() + 180.0 if category == "Puzzle Rush" else 0.0
+        if category == "Puzzle Rush":
+            self._rush_after_id = self.root.after(1000, self._tick_rush_timer)
+
+    def _tick_rush_timer(self):
+        self._rush_after_id = None
+        if (
+            self.closing
+            or not getattr(self, "_rush_active", False)
+            or self.game_mode != MODE_PUZZLE
+            or getattr(self, "training_category", "") != "Puzzle Rush"
+        ):
+            return
+        rem = self._rush_end_time - time.time()
+        if rem <= 0:
+            self._finish_rush_session("Time's Up!")
+            return
+        self._update_opening_banner()
+        self._rush_after_id = self.root.after(1000, self._tick_rush_timer)
+
+    def _finish_rush_session(self, reason):
+        self._stop_rush_timer()
+        self._rush_active = False
+        cat_tag = getattr(self, "training_category", "Puzzle Rush")
+        score = int(getattr(self, "_rush_score", 0))
+        if cat_tag == "Puzzle Rush":
+            if score > self.puzzle_rush_best:
+                self.puzzle_rush_best = score
+            best_val = self.puzzle_rush_best
+        else:
+            if score > self.puzzle_survival_best:
+                self.puzzle_survival_best = score
+            best_val = self.puzzle_survival_best
+        self._save_preferences()
+        self.puzzle_feedback = f"🏁 {cat_tag} Over ({reason}) — Score: {score} (Best: {best_val})"
+        self._update_opening_banner()
+        play_sound("gameover", self.sound_enabled)
+        if not self.closing:
+            messagebox.showinfo(
+                f"{cat_tag} Finished",
+                f"{reason}\n\nSolved: {score}\nPersonal Best: {best_val}",
+                parent=self.root,
+            )
+
     def start_puzzle(self, index=None, category=None):
         if self.engine_busy or self.closing:
             return
         if category is not None:
             self.training_category = category
+        cat_tag = getattr(self, "training_category", "Tactics")
+        if cat_tag in ("Puzzle Rush", "Survival"):
+            if category is not None or (index is None and not getattr(self, "_rush_active", False)):
+                self._start_rush_session(cat_tag)
+        else:
+            self._stop_rush_timer()
+            self._rush_active = False
         deck = self._active_training_deck()
         if not deck:
             return
         if index is not None:
             self.puzzle_index = int(index) % len(deck)
+        elif category is not None and cat_tag in ("Puzzle Rush", "Survival"):
+            self.puzzle_index = 0
         else:
             self.puzzle_index = self.puzzle_index % len(deck)
         self._stop_clock()
@@ -5422,9 +5544,32 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         is_final_step = (self.puzzle_step >= len(solution) - 1)
         is_correct = (move == expected) or (is_final_step and status == "CHECKMATE")
 
+        cat_tag = getattr(self, "training_category", "Tactics")
+        is_rush_mode = cat_tag in ("Puzzle Rush", "Survival") and getattr(self, "_rush_active", False)
         anim_pair = (move[:2], move[2:4]) if (animate and len(move) >= 4) else None
         if not is_correct:
             self.puzzle_streak = 0
+            if is_rush_mode:
+                self._rush_strikes += 1
+                left = max(0, 3 - self._rush_strikes)
+                if self._rush_strikes >= 3:
+                    self.update_position(
+                        board, moves, status, turn,
+                        last_move=move, appended_move=move, appended_san=san_text,
+                        captured_piece=captured_piece, keep_busy=False,
+                        engine_eval=engine_eval, ai_eval=ai_eval, animate_from=anim_pair,
+                    )
+                    self._finish_rush_session("3 Strikes Used!")
+                    return
+                self.puzzle_feedback = f"❌ Strike {self._rush_strikes}/3 ({left} left)"
+                self.update_position(
+                    board, moves, status, turn,
+                    last_move=move, appended_move=move, appended_san=san_text,
+                    captured_piece=captured_piece, keep_busy=True,
+                    engine_eval=engine_eval, ai_eval=ai_eval, animate_from=anim_pair,
+                )
+                self.root.after(420, lambda: (setattr(self, "engine_busy", False), self.next_puzzle()))
+                return
             self.puzzle_feedback = "❌ Wrong move — try again!"
             self.update_position(
                 board, moves, status, turn,
@@ -5438,21 +5583,29 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
         self.puzzle_step += 1
         if self.puzzle_step >= len(solution):
             self.puzzle_streak += 1
-            if getattr(self, "training_category", "Tactics") == "Tactics":
+            if cat_tag == "Tactics":
                 self.puzzle_solved += 1
             else:
                 self.drill_solved += 1
             if self.puzzle_streak > self.puzzle_best_streak:
                 self.puzzle_best_streak = self.puzzle_streak
+            if is_rush_mode:
+                self._rush_score += 1
+                if cat_tag == "Puzzle Rush" and self._rush_score > self.puzzle_rush_best:
+                    self.puzzle_rush_best = self._rush_score
+                elif cat_tag == "Survival" and self._rush_score > self.puzzle_survival_best:
+                    self.puzzle_survival_best = self._rush_score
             self._save_preferences()
             self.puzzle_feedback = f"✅ Solved {pz['title']}!"
             self.update_position(
                 board, moves, status, turn,
                 last_move=move, appended_move=move, appended_san=san_text,
-                captured_piece=captured_piece, keep_busy=False,
+                captured_piece=captured_piece, keep_busy=bool(is_rush_mode),
                 engine_eval=engine_eval, ai_eval=ai_eval, animate_from=anim_pair,
             )
             play_sound("gameover", self.sound_enabled)
+            if is_rush_mode:
+                self.root.after(420, lambda: (setattr(self, "engine_busy", False), self.next_puzzle()))
             return
 
         reply_mv = solution[self.puzzle_step]
@@ -6291,11 +6444,18 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin):
     def close(self):
         self.closing = True
         self._game_generation += 1
+        self._rush_active = False
+        self._stop_rush_timer()
         self._stop_clock()
         self._stop_autoplay()
         self._cancel_animation()
         self._close_external_uci()
         self._close_lan_session()
+        if getattr(self, "_tunnel_mgr", None) is not None:
+            try:
+                self._tunnel_mgr.stop()
+            except Exception:
+                pass
 
         try:
             if self.engine.poll() is None:

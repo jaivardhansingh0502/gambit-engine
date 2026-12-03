@@ -4,9 +4,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import random
+import re
 import shutil
 import socket
 import string
+import subprocess
 import sys
 import threading
 import time
@@ -199,6 +201,111 @@ def detect_tunnel_binary():
     if ssh:
         return ("ssh", ssh)
     return (None, None)
+
+
+_TUNNEL_URL_RE = re.compile(
+    r"https://(?!admin\.|www\.)[A-Za-z0-9.-]+\.(?:lhr\.life|localhost\.run|trycloudflare\.com)(?:/[^\s\"'<>]*)?",
+    re.IGNORECASE,
+)
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def extract_tunnel_url(line):
+    """Extract a public https tunnel URL from cloudflared or localhost.run ssh output."""
+    cleaned = _ANSI_RE.sub("", str(line or ""))
+    match = _TUNNEL_URL_RE.search(cleaned)
+    return match.group(0).rstrip(".,)") if match else None
+
+
+class InternetTunnelManager:
+    """Manages an optional public HTTPS tunnel (cloudflared or ssh localhost.run) for worldwide 1v1."""
+
+    def __init__(self):
+        self.process = None
+        self.public_url = ""
+        self._stop = False
+
+    def start(self, local_port, on_url=None, on_error=None):
+        self.stop()
+        kind, binary = detect_tunnel_binary()
+        if not binary:
+            if on_error:
+                on_error("Neither 'cloudflared' nor OpenSSH 'ssh' was found on PATH.")
+            return False
+
+        self._stop = False
+        self.public_url = ""
+        if kind == "cloudflared":
+            cmd = [binary, "tunnel", "--url", f"http://127.0.0.1:{int(local_port)}"]
+        else:
+            null_hosts = "NUL" if os.name == "nt" else "/dev/null"
+            cmd = [
+                binary,
+                "-T",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", f"UserKnownHostsFile={null_hosts}",
+                "-o", "ServerAliveInterval=30",
+                "-o", "ExitOnForwardFailure=yes",
+                "-R", f"80:127.0.0.1:{int(local_port)}",
+                "nokey@localhost.run",
+            ]
+
+        kwargs = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "stdin": subprocess.DEVNULL,
+            "text": True,
+            "errors": "replace",
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+        try:
+            self.process = subprocess.Popen(cmd, **kwargs)
+        except Exception as exc:
+            if on_error:
+                on_error(str(exc))
+            return False
+
+        def _reader():
+            delivered = False
+            proc = self.process
+            try:
+                while proc and not self._stop:
+                    line = proc.stdout.readline()
+                    if not line:
+                        if proc.poll() is not None:
+                            break
+                        continue
+                    url = extract_tunnel_url(line)
+                    if url and not delivered:
+                        delivered = True
+                        self.public_url = url
+                        if on_url:
+                            on_url(url)
+                if not delivered and not self._stop and on_error:
+                    on_error("Tunnel closed before providing a public URL (check internet connection).")
+            except Exception as exc:
+                if not delivered and not self._stop and on_error:
+                    on_error(str(exc))
+
+        threading.Thread(target=_reader, daemon=True).start()
+        return True
+
+    def stop(self):
+        self._stop = True
+        self.public_url = ""
+        proc = self.process
+        self.process = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
 
 
 def make_handler(web_dir, store):

@@ -12,6 +12,7 @@ from chess_utils import (
     build_pgn,
     calculate_accuracy,
     classify_cp_loss,
+    compute_elo_update,
     compute_game_outcome,
     compute_player_stats,
     detect_opening_name,
@@ -36,7 +37,9 @@ from chess_utils import (
 )
 
 
-from drills import generate_coord_target, get_training_deck
+from drills import generate_coord_target, get_puzzle_rush_deck, get_training_deck
+from qr_utils import encode_qr_matrix
+from themes import BOT_PERSONALITIES, get_bot_profile
 from lan_net import (
     LANSession,
     SerialSession,
@@ -409,6 +412,41 @@ class ChessUtilsTests(unittest.TestCase):
         finally:
             ser_a.close()
             ser_b.close()
+
+    def test_qr_encoder_elo_bots_and_puzzle_rush_deck(self):
+        # 1. Pure-stdlib QR encoder generates square binary matrix with finder patterns
+        mat = encode_qr_matrix("https://demo.trycloudflare.com/?room=ABCD")
+        self.assertGreaterEqual(len(mat), 21)
+        self.assertEqual(len(mat), len(mat[0]))
+        self.assertTrue(all(len(row) == len(mat) for row in mat))
+        # Top-left finder corner (0,0..6) must be dark
+        self.assertEqual(mat[0][:7], [1, 1, 1, 1, 1, 1, 1])
+
+        # 2. Elo update math & clamping
+        win_elo, win_delta = compute_elo_update(1200, 1200, 1.0)
+        self.assertGreater(win_delta, 0)
+        self.assertEqual(win_elo, 1216)
+        loss_elo, loss_delta = compute_elo_update(1200, 1200, 0.0)
+        self.assertLess(loss_delta, 0)
+        self.assertEqual(loss_elo, 1184)
+        low_elo, _ = compute_elo_update(100, 2000, 0.0)
+        self.assertGreaterEqual(low_elo, 100)
+
+        # 3. 6 Bot Personalities + backwards compatibility with Easy/Medium/Hard
+        self.assertGreaterEqual(len(BOT_PERSONALITIES), 6)
+        leo = get_bot_profile("Rookie Leo (650)")
+        self.assertEqual(leo["elo"], 650)
+        self.assertGreater(leo["blunder_rate"], 0)
+        med = get_bot_profile("Medium (Depth 4)")
+        self.assertEqual(med["depth"], 4)
+
+        # 4. Puzzle Rush & Survival deck contains Puzzles + Endgames sorted Easy -> Medium -> Hard
+        rush_deck = get_puzzle_rush_deck()
+        self.assertGreaterEqual(len(rush_deck), 28)
+        ranks = {"Easy": 0, "Beginner": 0, "Medium": 1, "Intermediate": 1, "Hard": 2, "Advanced": 2}
+        mapped = [ranks.get(p.get("difficulty", "Medium"), 1) for p in rush_deck]
+        self.assertEqual(mapped, sorted(mapped))
+        self.assertEqual(len(get_training_deck("Survival")), len(rush_deck))
 
 
 if __name__ == "__main__":

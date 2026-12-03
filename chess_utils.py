@@ -114,6 +114,10 @@ DEFAULT_USER_SETTINGS = {
     "use_external_uci": False,
     "player_name": "",
     "relay_server_url": "",
+    "elo_rating": 1200,
+    "elo_peak": 1200,
+    "puzzle_rush_best": 0,
+    "puzzle_survival_best": 0,
 }
 
 OPENING_LINES = [
@@ -502,6 +506,16 @@ def compute_game_outcome(result, game_mode, human_color):
     if result == "0-1":
         return "WIN" if human_color == "BLACK" else "LOSS"
     return "OTHER"
+
+
+def compute_elo_update(player_elo, opponent_elo, score, k_factor=32):
+    """Calculate standard Elo rating update returning (new_elo, delta)."""
+    p_elo = max(100, int(player_elo))
+    o_elo = max(100, int(opponent_elo))
+    expected = 1.0 / (1.0 + 10.0 ** ((o_elo - p_elo) / 400.0))
+    delta = int(round(float(k_factor) * (float(score) - expected)))
+    new_elo = max(100, p_elo + delta)
+    return new_elo, new_elo - p_elo
 
 
 def load_saved_games(path=DEFAULT_GAMES_PATH):

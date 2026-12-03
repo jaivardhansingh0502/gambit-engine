@@ -7,7 +7,7 @@ import unittest
 import urllib.request
 
 from lan_net import HttpRoomSession, list_http_rooms
-from mobile_server import start_mobile_server
+from mobile_server import extract_tunnel_url, start_mobile_server
 
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +23,7 @@ class MobileAppTests(unittest.TestCase):
             "chess_engine.js",
             "ai_worker.js",
             "puzzles_data.js",
+            "qr.js",
             "manifest.json",
             "sw.js",
             os.path.join("icons", "icon-192.png"),
@@ -225,8 +226,35 @@ console.log('JS_ENGINE_OK:' + allDrills.length);
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
         self.assertIn("JS_ENGINE_OK:36", proc.stdout)
-        syntax = subprocess.run([node_bin, "--check", os.path.join(MOBILE_DIR, "app.js")], capture_output=True, text=True, timeout=10)
-        self.assertEqual(syntax.returncode, 0, msg=syntax.stderr or syntax.stdout)
+        for jf in ("app.js", "ai_worker.js", "qr.js"):
+            syntax = subprocess.run([node_bin, "--check", os.path.join(MOBILE_DIR, jf)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(syntax.returncode, 0, msg=syntax.stderr or syntax.stdout)
+
+        qr_check = subprocess.run(
+            [
+                node_bin,
+                "-e",
+                "require('./mobile/qr.js');"
+                "const svg=globalThis.GambitQR.renderQrSvg('http://192.168.43.1:8080/?room=ABCD',116);"
+                "if(!svg.includes('<svg')||!svg.includes('<path'))process.exit(1);",
+            ],
+            cwd=ROOT_DIR,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(qr_check.returncode, 0, msg=qr_check.stderr or qr_check.stdout)
+
+    def test_extract_tunnel_url(self):
+        self.assertEqual(
+            extract_tunnel_url("INFO | Your quick Tunnel has been created! https://foo-bar-123.trycloudflare.com "),
+            "https://foo-bar-123.trycloudflare.com",
+        )
+        self.assertEqual(
+            extract_tunnel_url("tunneled with tls termination, https://abc99.lhr.life"),
+            "https://abc99.lhr.life",
+        )
+        self.assertIsNone(extract_tunnel_url("Connecting to localhost.run... https://admin.localhost.run/"))
 
 
 if __name__ == "__main__":
