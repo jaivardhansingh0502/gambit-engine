@@ -205,7 +205,7 @@ const fen960 = eng.generateChess960Fen();
 const g960 = new eng.ChessGame(fen960);
 assert.ok(g960.getLegalMoves().length >= 16);
 
-// Verify all 24 tactical puzzles + endgames + openings have legal solution sequences
+// Verify all 24 tactical puzzles + endgames + openings have legal solution sequences and no king-captures
 const allDrills = [
   ...globalThis.GambitData.PUZZLES,
   ...globalThis.GambitData.ENDGAME_DRILLS,
@@ -213,10 +213,16 @@ const allDrills = [
 ];
 for (const item of allDrills) {
   const pg = new eng.ChessGame(item.fen);
+  for (const mo of pg.getLegalMoveObjects()) {
+    const dest = pg.board[mo.er][mo.ec];
+    assert.ok(dest !== 'k' && dest !== 'K', `King capture allowed in #${item.id}`);
+  }
   for (const mv of item.moves) {
     assert.ok(pg.makeUciMove(mv), `Illegal puzzle move ${mv} in #${item.id}`);
   }
 }
+const badKingPos = new eng.ChessGame('1nkr4/2p5/8/8/6B1/8/4B3/6K1 w - - 0 1');
+assert.ok(!badKingPos.getLegalMoves().includes('g4c8'), 'King capture must be forbidden');
 console.log('JS_ENGINE_OK:' + allDrills.length);
 """
         proc = subprocess.run(

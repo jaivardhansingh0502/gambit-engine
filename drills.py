@@ -48,17 +48,17 @@ ENDGAME_DRILLS = [
         "title": "Bishop & Knight Corner Mate",
         "theme": "B+N Mate",
         "difficulty": "Advanced",
-        "fen": "7k/8/5KN1/8/8/5B2/8/8 w - - 0 1",
-        "moves": ["f3e4", "h8g8", "e4d5"],
+        "fen": "7k/8/5K2/8/5N2/5B2/8/8 w - - 0 1",
+        "moves": ["f4g6", "h8g8", "f3d5"],
     },
     {
         "id": 106,
         "category": "Endgame",
-        "title": "Mate on h8 in Two",
+        "title": "Queen Coordinate Mate",
         "theme": "Queen Endgame",
         "difficulty": "Intermediate",
-        "fen": "6k1/8/5K2/6Q1/8/8/8/8 w - - 0 1",
-        "moves": ["g5g7"],
+        "fen": "6k1/Q7/5K2/8/8/8/8/8 w - - 0 1",
+        "moves": ["a7g7"],
     },
 ]
 

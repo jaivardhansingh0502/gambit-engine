@@ -87,7 +87,7 @@ PUZZLES = [
         "title": "Boden's Diagonal",
         "theme": "Bishop Mate",
         "difficulty": "Easy",
-        "fen": "1nkr4/2p5/8/8/6B1/8/4B3/6K1 w - - 0 1",
+        "fen": "2kr4/3p4/8/8/5B2/8/4B3/6K1 w - - 0 1",
         "moves": ["e2a6"],
     },
     {
@@ -119,7 +119,7 @@ PUZZLES = [
         "title": "Black Queen Precision",
         "theme": "Mate in 1",
         "difficulty": "Easy",
-        "fen": "6k1/8/8/8/6q1/5b2/8/7K b - - 0 1",
+        "fen": "6k1/8/8/8/6q1/5p2/8/7K b - - 0 1",
         "moves": ["g4g2"],
     },
     {
@@ -192,7 +192,7 @@ PUZZLES = [
         "title": "Black Rook-Knight Squeeze",
         "theme": "Mate in 2",
         "difficulty": "Medium",
-        "fen": "6k1/8/8/8/8/5n2/r5PP/6K1 b - - 0 1",
+        "fen": "6k1/8/8/8/2b3n1/8/r5PP/6K1 b - - 0 1",
         "moves": ["a2g2", "g1h1", "g2h2"],
     },
 ]

@@ -12,11 +12,11 @@
     { id: 8, category: "Tactics", title: "Arabian Mate", theme: "Arabian Mate", difficulty: "Easy", fen: "7k/8/5N2/8/8/8/6R1/6K1 w - - 0 1", moves: ["g2g8"] },
     { id: 9, category: "Tactics", title: "Damiano's Kiss", theme: "Mate in 1", difficulty: "Easy", fen: "6k1/5ppp/5P2/6Q1/8/8/8/6K1 w - - 0 1", moves: ["g5g7"] },
     { id: 10, category: "Tactics", title: "Rook & Bishop Trap", theme: "Mate in 1", difficulty: "Easy", fen: "6k1/5ppp/8/8/8/1B6/8/4R1K1 w - - 0 1", moves: ["e1e8"] },
-    { id: 11, category: "Tactics", title: "Boden's Diagonal", theme: "Bishop Mate", difficulty: "Easy", fen: "1nkr4/2p5/8/8/6B1/8/4B3/6K1 w - - 0 1", moves: ["e2a6"] },
+    { id: 11, category: "Tactics", title: "Boden's Diagonal", theme: "Bishop Mate", difficulty: "Easy", fen: "2kr4/3p4/8/8/5B2/8/4B3/6K1 w - - 0 1", moves: ["e2a6"] },
     { id: 12, category: "Tactics", title: "Queen Corner Squeeze", theme: "Mate in 1", difficulty: "Easy", fen: "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1", moves: ["f7g7"] },
     { id: 13, category: "Tactics", title: "Ladder Crush", theme: "Mate in 1", difficulty: "Easy", fen: "6k1/1R6/8/8/8/8/R7/6K1 w - - 0 1", moves: ["a2a8"] },
     { id: 14, category: "Tactics", title: "Epaulette Mate", theme: "Mate in 1", difficulty: "Easy", fen: "3rkr2/8/8/8/8/7Q/8/6K1 w - - 0 1", moves: ["h3e6"] },
-    { id: 15, category: "Tactics", title: "Black Queen Precision", theme: "Mate in 1", difficulty: "Easy", fen: "6k1/8/8/8/6q1/5b2/8/7K b - - 0 1", moves: ["g4g2"] },
+    { id: 15, category: "Tactics", title: "Black Queen Precision", theme: "Mate in 1", difficulty: "Easy", fen: "6k1/8/8/8/6q1/5p2/8/7K b - - 0 1", moves: ["g4g2"] },
     { id: 16, category: "Tactics", title: "Black Arabian Strike", theme: "Arabian Mate", difficulty: "Easy", fen: "6k1/8/8/8/8/5n2/6r1/7K b - - 0 1", moves: ["g2g1"] },
     { id: 17, category: "Tactics", title: "Back-Rank Deflection", theme: "Mate in 2", difficulty: "Medium", fen: "2r3k1/5ppp/8/8/8/3Q4/5PPP/3R2K1 w - - 0 1", moves: ["d3d8", "c8d8", "d1d8"] },
     { id: 18, category: "Tactics", title: "Queen Sacrifice on e8", theme: "Mate in 2", difficulty: "Medium", fen: "3q2k1/5ppp/8/8/8/4Q3/5PPP/4R1K1 w - - 0 1", moves: ["e3e8", "d8e8", "e1e8"] },
@@ -25,7 +25,7 @@
     { id: 21, category: "Tactics", title: "Promotion Finish", theme: "Mate in 2", difficulty: "Medium", fen: "2r3k1/4Pppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", moves: ["d1d8", "c8d8", "e7d8q"] },
     { id: 22, category: "Tactics", title: "Bishop Clearance Blitz", theme: "Mate in 2", difficulty: "Medium", fen: "6k1/5ppp/8/8/4B3/8/5Q2/6K1 w - - 0 1", moves: ["f2f7", "g8h8", "f7f8"] },
     { id: 23, category: "Tactics", title: "Royal Knight Fork", theme: "Knight Fork", difficulty: "Easy", fen: "2q3k1/8/8/5N2/8/8/8/6K1 w - - 0 1", moves: ["f5e7"] },
-    { id: 24, category: "Tactics", title: "Black Rook-Knight Squeeze", theme: "Mate in 2", difficulty: "Medium", fen: "6k1/8/8/8/8/5n2/r5PP/6K1 b - - 0 1", moves: ["a2g2", "g1h1", "g2h2"] },
+    { id: 24, category: "Tactics", title: "Black Rook-Knight Squeeze", theme: "Mate in 2", difficulty: "Medium", fen: "6k1/8/8/8/2b3n1/8/r5PP/6K1 b - - 0 1", moves: ["a2g2", "g1h1", "g2h2"] },
   ];
 
   const ENDGAME_DRILLS = [
@@ -33,8 +33,8 @@
     { id: 102, category: "Endgames", title: "Rook Corner Mate", theme: "Rook Endgame", difficulty: "Beginner", fen: "6k1/8/6K1/8/8/8/8/R7 w - - 0 1", moves: ["a1a8"] },
     { id: 103, category: "Endgames", title: "Promotion With Check!", theme: "Pawn Promotion", difficulty: "Beginner", fen: "6k1/4P3/5K2/8/8/8/8/8 w - - 0 1", moves: ["e7e8q"] },
     { id: 104, category: "Endgames", title: "Two Rooks Ladder Mate", theme: "Ladder Finish", difficulty: "Beginner", fen: "4k3/8/8/8/8/8/R7/1R2K3 w - - 0 1", moves: ["a2a8"] },
-    { id: 105, category: "Endgames", title: "Bishop & Knight Corner Mate", theme: "B+N Mate", difficulty: "Advanced", fen: "7k/8/5KN1/8/8/5B2/8/8 w - - 0 1", moves: ["f3e4", "h8g8", "e4d5"] },
-    { id: 106, category: "Endgames", title: "Mate on h8 in Two", theme: "Queen Endgame", difficulty: "Intermediate", fen: "6k1/8/5K2/6Q1/8/8/8/8 w - - 0 1", moves: ["g5g7"] },
+    { id: 105, category: "Endgames", title: "Bishop & Knight Corner Mate", theme: "B+N Mate", difficulty: "Advanced", fen: "7k/8/5K2/8/5N2/5B2/8/8 w - - 0 1", moves: ["f4g6", "h8g8", "f3d5"] },
+    { id: 106, category: "Endgames", title: "Queen Coordinate Mate", theme: "Queen Endgame", difficulty: "Intermediate", fen: "6k1/Q7/5K2/8/8/8/8/8 w - - 0 1", moves: ["a7g7"] },
   ];
 
   const OPENING_DRILLS = [

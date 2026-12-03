@@ -644,6 +644,8 @@
       const legal = [];
       for (let i = 0; i < pseudo.length; i++) {
         const m = pseudo[i];
+        const dest = this.board[m.er][m.ec];
+        if (!m.castle && (dest === "k" || dest === "K")) continue;
         this.applyRaw(m);
         const ok = !this.inCheck(white);
         this.undoRaw();

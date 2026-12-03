@@ -345,14 +345,25 @@ class GambitEngineTests(unittest.TestCase):
         self.assertIsNotNone(bm)
         self.assertGreater(sc, 900)
 
-        # 3. Every curated puzzle loads legally and completes cleanly on gambit.exe
+        # 3. Every curated puzzle loads legally, has zero king captures, and completes cleanly on gambit.exe
         self.assertGreaterEqual(len(PUZZLES), 20)
         for pz in PUZZLES:
             self.assertTrue(set_fen(self.engine, pz["fen"]), f"Bad FEN in puzzle {pz['id']}")
+            brd0, legal0, _, _ = get_position(self.engine)
+            for m in legal0:
+                tr = 8 - int(m[3])
+                tc = ord(m[2]) - ord("a")
+                self.assertNotIn(brd0[tr][tc], ("K", "k"), f"Puzzle {pz['id']} allows king capture {m}")
             for idx, mv in enumerate(pz["moves"]):
                 _, legal, _, _ = get_position(self.engine)
                 self.assertIn(mv, legal, f"Illegal move {mv} at step {idx} of puzzle {pz['id']}")
                 self.assertEqual(send_move_to_engine(self.engine, mv), "MOVE_OK")
+
+        # 4. Engine strictly forbids capturing a king even on malformed FENs
+        self.assertTrue(set_fen(self.engine, "1nkr4/2p5/8/8/6B1/8/4B3/6K1 w - - 0 1"))
+        _, legal_bad, _, _ = get_position(self.engine)
+        self.assertNotIn("g4c8", legal_bad)
+        self.assertNotEqual(send_move_to_engine(self.engine, "g4c8"), "MOVE_OK")
 
     def test_chess960_castling_drills_and_external_uci_client(self):
         # 1. Full Chess960 castling (King on c1, Rooks on b1 and f1 -> c1b1 puts K on c1, R on d1)
@@ -365,9 +376,14 @@ class GambitEngineTests(unittest.TestCase):
         self.assertEqual(send_move_to_engine(self.engine, "c1b1"), "MOVE_OK")
         self.assertEqual(get_fen(self.engine), "1rk2r2/8/8/8/8/8/8/2KR1R2 b - - 1 1")
 
-        # 2. All Endgame Drills & Opening Drills load cleanly and every solution move is legal
+        # 2. All Endgame Drills & Opening Drills load cleanly, allow no king captures, and every solution move is legal
         for drill in ENDGAME_DRILLS + OPENING_DRILLS:
             self.assertTrue(set_fen(self.engine, drill["fen"]), f"Bad drill FEN {drill['id']}")
+            brd0, legal0, _, _ = get_position(self.engine)
+            for m in legal0:
+                tr = 8 - int(m[3])
+                tc = ord(m[2]) - ord("a")
+                self.assertNotIn(brd0[tr][tc], ("K", "k"), f"Drill {drill['id']} allows king capture {m}")
             for idx, mv in enumerate(drill["moves"]):
                 _, legal_mvs, _, _ = get_position(self.engine)
                 self.assertIn(mv, legal_mvs, f"Illegal drill move {mv} at step {idx} of {drill['title']}")

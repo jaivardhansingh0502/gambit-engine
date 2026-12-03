@@ -556,10 +556,14 @@ bool Board :: isValid(Move move)
         return true;
     }
 
-    // Cannot capture your own piece
+    // Cannot capture your own piece or either King
     if(endPiece != ' ')
     {
-        
+        if(endPiece == 'K' || endPiece == 'k')
+        {
+            return false;
+        }
+
         // Black piece trying to capture black piece
         if(startPiece >= 'a' && startPiece <= 'z' &&
            endPiece >= 'a' && endPiece <= 'z')
@@ -3733,6 +3737,10 @@ vector<Move> Board::generateLegalMoves(bool WhiteTurn)
                     Move move(i, j, endRow, endCol);
 
                     if(!isValid(move))
+                        continue;
+
+                    char destPiece = board[endRow][endCol];
+                    if(destPiece == 'K' || destPiece == 'k')
                         continue;
 
                     bool isPromotion =
