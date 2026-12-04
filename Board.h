@@ -102,6 +102,7 @@ public:
     void makeNullMove();
 
     bool isValid(Move move);
+    bool isLegalMove(Move move);
     bool isKinginCheck(bool whiteTurn) ;
     bool canKingEscape(bool whiteTurn) ;
     bool canRookSaveKing(bool whiteTurn) ;

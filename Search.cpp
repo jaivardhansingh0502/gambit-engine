@@ -1356,10 +1356,12 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
     int targetDepth = max(1, maxDepth);
     string bestMove = legalMoves[0].getChessNotation();
     int bestScoreSide = 0;
+    bool origHasDeadline = ctx.hasDeadline;
 
     for(int d = 1; d <= targetDepth; d++)
     {
         ctx.timedOut = false;
+        ctx.hasDeadline = (d > 1) && origHasDeadline;
         int alpha = -INF_SCORE;
         int beta = INF_SCORE;
         if(d >= 4 && abs(bestScoreSide) < MATE_BOUND)
@@ -1380,7 +1382,7 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
 
             for(size_t moveIdx = 0; moveIdx < legalMoves.size(); moveIdx++)
             {
-                if(d > 1 && ctx.checkTimeout())
+                if(ctx.checkTimeout())
                 {
                     break;
                 }
@@ -1404,7 +1406,7 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
                 }
                 board.restoreState(st);
 
-                if(d > 1 && ctx.timedOut)
+                if(ctx.timedOut)
                 {
                     break;
                 }
@@ -1420,7 +1422,7 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
                 }
             }
 
-            if(d > 1 && ctx.timedOut)
+            if(ctx.timedOut)
             {
                 break;
             }
@@ -1446,7 +1448,7 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
             break;
         }
 
-        if(ctx.timedOut && d > 1)
+        if(ctx.timedOut)
         {
             break;
         }
@@ -1455,6 +1457,7 @@ SearchResult Search::findBestMove(Board& board, int maxDepth, int timeLimitMs, b
             break;
         }
     }
+    ctx.hasDeadline = origHasDeadline;
 
     board.restoreState(rootBackup);
     result.bestMove = bestMove;
@@ -1499,16 +1502,18 @@ vector<SearchResult> Search::findMultiPV(Board& board, int count, int maxDepth, 
     }
 
     int targetDepth = max(1, maxDepth);
+    bool origHasDeadline = ctx.hasDeadline;
     for(int d = 1; d <= targetDepth; d++)
     {
         ctx.timedOut = false;
+        ctx.hasDeadline = (d > 1) && origHasDeadline;
         vector<ScoredRootMove> iterScored;
         iterScored.reserve(legalMoves.size());
 
         // Search in current best order from previous iteration
         for(size_t i = 0; i < scored.size(); i++)
         {
-            if(d > 1 && ctx.checkTimeout()) break;
+            if(ctx.checkTimeout()) break;
             const string& targetUci = scored[i].uci;
             auto it = find_if(legalMoves.begin(), legalMoves.end(), [&](Move& m) {
                 return m.getChessNotation() == targetUci;
@@ -1520,19 +1525,20 @@ vector<SearchResult> Search::findMultiPV(Board& board, int count, int maxDepth, 
             int score = -ctx.negamax(board, d - 1, -INF_SCORE, INF_SCORE, 1, true);
             board.restoreState(st);
 
-            if(d > 1 && ctx.timedOut) break;
+            if(ctx.timedOut) break;
             iterScored.push_back({targetUci, score});
         }
 
-        if(iterScored.size() == scored.size())
+        if(!ctx.timedOut && iterScored.size() == scored.size())
         {
             sort(iterScored.begin(), iterScored.end(), [](const ScoredRootMove& a, const ScoredRootMove& b) {
                 return a.sideScore > b.sideScore;
             });
             scored.swap(iterScored);
         }
-        if(ctx.timedOut && d > 1) break;
+        if(ctx.timedOut) break;
     }
+    ctx.hasDeadline = origHasDeadline;
 
     board.restoreState(rootBackup);
     size_t limit = min(static_cast<size_t>(count), scored.size());

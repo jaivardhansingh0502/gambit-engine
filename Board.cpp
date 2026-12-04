@@ -105,7 +105,7 @@ void Board :: takeinput()
 
     Move move(from, to);
 
-    if(isValid(move))
+    if(isLegalMove(move))
     {
         makeMove(move);
     }
@@ -521,6 +521,12 @@ bool Board :: isValid(Move move)
     int endRow = move.getEndRow();
     int endCol = move.getEndCol();
 
+    if(startRow < 0 || startRow >= 8 || startCol < 0 || startCol >= 8 ||
+       endRow < 0 || endRow >= 8 || endCol < 0 || endCol >= 8)
+    {
+        return false;
+    }
+
     // Starting square empty
     if(board[startRow][startCol] == ' ')
     {
@@ -635,6 +641,27 @@ bool Board :: isValid(Move move)
     }
 
     return false;
+}
+
+
+bool Board::isLegalMove(Move move)
+{
+    if(!isValid(move))
+    {
+        return false;
+    }
+    int startRow = move.getStartRow();
+    int startCol = move.getStartCol();
+    char piece = board[startRow][startCol];
+    if((piece == 'K' || piece == 'k') && isValidCastling(move, whiteTurn))
+    {
+        return true;
+    }
+    BoardState state = saveState();
+    makeTemporaryMove(move);
+    bool legal = !isKinginCheck(state.whiteTurn);
+    restoreState(state);
+    return legal;
 }
 
 
@@ -3058,25 +3085,7 @@ bool Board :: isValid(Move move)
 
 bool Board::canSaveKing(bool whiteTurn)
 {
-    if(canKingEscape(whiteTurn))
-        return true;
-
-    if(canKnightSaveKing(whiteTurn))
-        return true;
-
-    if(canBishopSaveKing(whiteTurn))
-        return true;
-
-    if(canRookSaveKing(whiteTurn))
-        return true;
-
-    if(canQueenSaveKing(whiteTurn))
-        return true;
-
-    if(canPawnSaveKing(whiteTurn))
-        return true;
-
-    return false;
+    return hasLegalMoves(whiteTurn);
 }
 
 
@@ -3087,111 +3096,16 @@ bool Board::isCheckmate(bool whiteTurn)
         return false;
     }
 
-    if(canSaveKing(whiteTurn))
-    {
-        return false;
-    }
-
-    return true;
+    return !hasLegalMoves(whiteTurn);
 }
 
 
 bool Board :: hasLegalMoves(bool whiteTurn)
 {
-    for(int i = 0 ; i < 8 ; i ++)
-    {
-        for(int j = 0 ; j < 8 ; j ++)
-        {
-            char piece = board[i][j] ;
-
-            // Empty Square
-            if(piece == ' ')
-            {
-                continue ;
-            }
-
-            // White Piece
-            if(whiteTurn){
-
-                if(piece < 'A' || piece > 'Z')
-                    continue;
-
-            }
-
-            // Black Piece
-            else{
-
-                if(piece < 'a' || piece > 'z')
-                    continue;
-
-            }
-
-            // Consider all possible moves for this piece
-            for(int newRow = 0 ; newRow < 8 ; newRow ++)
-            {
-                for(int newCol = 0 ; newCol < 8 ; newCol ++)
-                {
-                    char destination = board[newRow][newCol];
-
-                    // Don't capture own piece (except Chess960 king-onto-rook castling)
-                    bool isFriendly = (whiteTurn && destination >= 'A' && destination <= 'Z')
-                        || (!whiteTurn && destination >= 'a' && destination <= 'z');
-                    if(isFriendly)
-                    {
-                        bool potential960Castle = chess960
-                            && (piece == (whiteTurn ? 'K' : 'k'))
-                            && (destination == (whiteTurn ? 'R' : 'r'))
-                            && (newRow == i);
-                        if(!potential960Castle)
-                            continue;
-                    }
-
-                    // Convert board position to chess notation
-                    string from;
-                    string to;
-
-                    from += ('a' + j);
-                    from += ('8' - i);
-
-                    to += ('a' + newCol);
-                    to += ('8' - newRow);
-                    
-                    Move move(from, to);
-
-                    // Check Validity of Move
-                    if(!isValid(move))
-                    {
-                        continue ;
-                    }
-
-                    if((piece == 'K' || piece == 'k') && isValidCastling(move, whiteTurn))
-                    {
-                        return true;
-                    }
-
-                    // Temporary Move
-
-                    char capturedPiece = board[newRow][newCol];
-                    board[newRow][newCol] = piece;  
-                    
-                    board[i][j] = ' ';
-
-                     // Is king safe after the move?
-                    bool illegal = isKinginCheck(whiteTurn);
-
-                    // Undo the move
-                    board[i][j] = piece;
-                    board[newRow][newCol] = capturedPiece;
-
-                    if(!illegal)
-                        return true;
-
-                }
-            }
-        }
-    }
-
-    return false ;
+    bool savedTurn = this->whiteTurn;
+    bool anyLegal = !generateLegalMoves(whiteTurn).empty();
+    this->whiteTurn = savedTurn;
+    return anyLegal;
 }
 
 bool Board::isStalemate(bool whiteTurn)

@@ -178,7 +178,11 @@ int main()
 
 
 
-            if(moveString.length() < 4 || moveString.length() > 5)
+            if(moveString.length() < 4 || moveString.length() > 5 ||
+               moveString[0] < 'a' || moveString[0] > 'h' ||
+               moveString[1] < '1' || moveString[1] > '8' ||
+               moveString[2] < 'a' || moveString[2] > 'h' ||
+               moveString[3] < '1' || moveString[3] > '8')
             {
                 cout << "MOVE_INVALID" << endl;
                 continue;
@@ -204,7 +208,7 @@ int main()
 
 
 
-            if(chessboard.isValid(move))
+            if(chessboard.isLegalMove(move))
             {
 
 
@@ -441,6 +445,10 @@ int main()
                         positionHistory.clear();
                         positionHistory.push_back(chessboard.getPositionKey());
                     }
+                    else
+                    {
+                        parseMoves = false;
+                    }
                 }
             }
 
@@ -449,9 +457,16 @@ int main()
                 string mv;
                 while(iss >> mv)
                 {
-                    if(mv.size() < 4 || mv.size() > 5) continue;
+                    if(mv.size() < 4 || mv.size() > 5 ||
+                       mv[0] < 'a' || mv[0] > 'h' ||
+                       mv[1] < '1' || mv[1] > '8' ||
+                       mv[2] < 'a' || mv[2] > 'h' ||
+                       mv[3] < '1' || mv[3] > '8')
+                    {
+                        continue;
+                    }
                     Move m(mv.substr(0, 2), mv.substr(2));
-                    if(chessboard.isValid(m))
+                    if(chessboard.isLegalMove(m))
                     {
                         stateStack.push_back(chessboard.saveState());
                         chessboard.makeMove(m);

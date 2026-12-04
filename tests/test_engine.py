@@ -412,6 +412,59 @@ class GambitEngineTests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_en_passant_checkmate_stalemate_pin_bounds_and_uci_fixes(self):
+        # Bug #1: En passant saving king from check must NOT be reported as CHECKMATE
+        self.assertTrue(set_fen(self.engine, "4k3/8/n7/2pP4/3K4/7r/8/2r1r3 w - c6 0 1"))
+        _, moves1, status1, _ = get_position(self.engine)
+        self.assertEqual(status1, "CHECK")
+        self.assertIn("d5c6", moves1)
+        self.assertEqual(send_move_to_engine(self.engine, "d5c6"), "MOVE_OK")
+
+        # Bug #2: Exposed horizontal check on en passant must be reported as STALEMATE
+        self.assertTrue(set_fen(self.engine, "7k/1p6/3p4/K2Pp2r/7r/8/8/1r6 w - e6 0 1"))
+        _, moves2, status2, _ = get_position(self.engine)
+        self.assertEqual(moves2, [])
+        self.assertEqual(status2, "STALEMATE")
+
+        # Bug #3: MAKE_MOVE rejects illegal moves while in check or pinned
+        self.send_raw("NEW_GAME")
+        self.play_moves(["e2e4", "e7e5", "d1h5", "g7g6", "h5e5"])
+        self.assertEqual(send_move_to_engine(self.engine, "a7a6"), "MOVE_INVALID")
+
+        # Bug #4: Malformed out-of-bounds move coordinates are rejected cleanly
+        self.assertEqual(send_move_to_engine(self.engine, "a0a9"), "MOVE_INVALID")
+        self.assertEqual(send_move_to_engine(self.engine, "1234"), "MOVE_INVALID")
+
+        # Bug #5 & #6: UCI invalid FEN leaves prior board untouched & tight movetime 1 never returns bogus score
+        exe_path = get_engine_path()
+        uci_proc = subprocess.Popen(
+            [exe_path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            script = (
+                "uci\n"
+                "isready\n"
+                "position startpos\n"
+                "position fen not_a_valid_fen moves e2e4\n"
+                "GET_FEN\n"
+                "position fen r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4\n"
+                "go movetime 1\n"
+                "quit\n"
+            )
+            out, _ = uci_proc.communicate(script, timeout=8)
+        finally:
+            if uci_proc.poll() is None:
+                uci_proc.terminate()
+                uci_proc.wait(timeout=2)
+        self.assertEqual(uci_proc.returncode, 0)
+        self.assertIn("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", out)
+        self.assertIn("bestmove ", out)
+        self.assertNotIn("bestmove (none)", out)
+
 
 if __name__ == "__main__":
     unittest.main()
