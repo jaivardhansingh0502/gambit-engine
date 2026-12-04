@@ -102,6 +102,7 @@ DEFAULT_USER_SETTINGS = {
     "show_eval_bar": True,
     "blindfold_mode": False,
     "board_3d_mode": False,
+    "auto_flip_pvp": True,
     "sound_enabled": True,
     "difficulty": "Medium (Depth 4)",
     "time_control": "Untimed",

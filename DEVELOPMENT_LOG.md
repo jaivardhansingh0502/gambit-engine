@@ -721,6 +721,22 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 ### Verification
 - `python -m unittest discover -s tests -v` — **64 / 64 tests passed (`OK` in 26.333s)** including `test_upgraded_themes_and_3d_projection_roundtrip` (64-square 3D round-trip) and Desktop 3D canvas render & click tests.
 
+---
+
+## Milestone 33: Desktop Single-Laptop Pass & Play Auto-Flip Board
+
+### Implemented Features
+1. **Persistent PvP Auto-Flip Preference (`chess_utils.py`, `ui.py`):**
+   - Added `"auto_flip_pvp": True` to `DEFAULT_USER_SETTINGS` and persisted it via `GambitUI._save_preferences()`.
+   - Updated `GambitUI.update_position()` so that in live local **Player vs Player (`MODE_PVP`)** games (when `auto_flip_pvp` is enabled, not in What-If variation mode, and before game-over), the board automatically orients to the active side (`self.board_flipped = not self.white_turn`), keeping clocks, captured piece trays, and the evaluation bar aligned after every turn.
+2. **One-Click UI Toggles (`ui.py`, `ui_pages.py`):**
+   - Added `toggle_auto_flip_pvp()` and `set_auto_flip_pvp()` with instant board orientation sync when enabled in live PvP.
+   - Added **`⇅ PvP Auto-Flip Board`** checkbutton in the **`🎨 Theme ▾`** menu, **`⇅ Auto-Flip: ON/OFF`** button in the **`⚙ Match`** setup panel (`setup_net_row`), and **`⇅ PvP Flip: ON/OFF`** in the **`👤 Profile`** appearance settings (`ui_pages.py`).
+
+### Verification
+- `python -m py_compile chess_utils.py ui.py ui_pages.py tests\test_ui_logic.py` — Passed.
+- `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 28.742s)** including `test_pvp_auto_flip_board_on_turn_change`.
+
 
 
 

@@ -9,6 +9,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+import chess_utils
 import ui
 
 
@@ -593,12 +594,14 @@ class GambitUIFlowTests(unittest.TestCase):
                 return
             results["san_after_capture"] = list(app.san_history)
             results["captured_by_white"] = list(app.captured_by_white)
-            results["bottom_tray_live"] = app.bottom_captured_label.cget("text")
+            white_tray = app.top_captured_label if app.board_flipped else app.bottom_captured_label
+            results["bottom_tray_live"] = white_tray.cget("text")
             # Check replay restores captured tray to empty at index 0
             app._apply_view_index(0)
-            results["bottom_tray_at_0"] = app.bottom_captured_label.cget("text")
+            results["bottom_tray_at_0"] = white_tray.cget("text")
             app.jump_to_live()
-            results["bottom_tray_re_live"] = app.bottom_captured_label.cget("text")
+            white_tray_live = app.top_captured_label if app.board_flipped else app.bottom_captured_label
+            results["bottom_tray_re_live"] = white_tray_live.cget("text")
             # Test hint arrow on live board
             app.request_hint()
             root.after(40, step_after_hint)
@@ -1682,6 +1685,79 @@ class GambitUIFlowTests(unittest.TestCase):
         self.assertGreater(results["items_3d"], 64)
         self.assertEqual(results["hit_sq"], "e2")
         self.assertFalse(results["off_3d"])
+
+    def test_pvp_auto_flip_board_on_turn_change(self):
+        self.assertTrue(chess_utils.DEFAULT_USER_SETTINGS["auto_flip_pvp"])
+        prev_cwd = os.getcwd()
+        os.chdir(ROOT_DIR)
+        root = tk.Tk()
+        root.withdraw()
+        app = ui.GambitUI(
+            root,
+            game_mode=ui.MODE_PVP,
+            prompt_mode_on_start=False,
+        )
+        results = {}
+
+        def wait_ready(cb):
+            if app.engine_busy:
+                root.after(30, lambda: wait_ready(cb))
+                return
+            cb()
+
+        def step_start():
+            app.set_auto_flip_pvp(True, save=False)
+            results["init_flipped"] = app.board_flipped
+            results["init_white_turn"] = app.white_turn
+            app.make_move("e2e4")
+            root.after(30, lambda: wait_ready(step_after_white))
+
+        def step_after_white():
+            results["after_e4_flipped"] = app.board_flipped
+            results["after_e4_white_turn"] = app.white_turn
+            results["after_e4_top_clock"] = app.top_clock_name.cget("text")
+            app.make_move("e7e5")
+            root.after(30, lambda: wait_ready(step_after_black))
+
+        def step_after_black():
+            results["after_e5_flipped"] = app.board_flipped
+            results["after_e5_white_turn"] = app.white_turn
+            app.set_auto_flip_pvp(False, save=False)
+            app.make_move("g1f3")
+            root.after(30, lambda: wait_ready(step_after_disable))
+
+        def step_after_disable():
+            results["disabled_flipped"] = app.board_flipped
+            results["disabled_white_turn"] = app.white_turn
+            app.set_auto_flip_pvp(True, save=False)
+            results["reenabled_flipped"] = app.board_flipped
+            results["done"] = True
+            app.close()
+
+        root.after(60, lambda: wait_ready(step_start))
+        try:
+            root.mainloop()
+        finally:
+            os.chdir(prev_cwd)
+            if app.engine.poll() is None:
+                app.engine.terminate()
+                app.engine.wait(timeout=2)
+            if app.engine.stdin:
+                app.engine.stdin.close()
+            if app.engine.stdout:
+                app.engine.stdout.close()
+
+        self.assertTrue(results.get("done"))
+        self.assertTrue(results["init_white_turn"])
+        self.assertFalse(results["init_flipped"])
+        self.assertFalse(results["after_e4_white_turn"])
+        self.assertTrue(results["after_e4_flipped"])
+        self.assertIn("White", results["after_e4_top_clock"])
+        self.assertTrue(results["after_e5_white_turn"])
+        self.assertFalse(results["after_e5_flipped"])
+        self.assertFalse(results["disabled_white_turn"])
+        self.assertFalse(results["disabled_flipped"])
+        self.assertTrue(results["reenabled_flipped"])
 
 
 if __name__ == "__main__":

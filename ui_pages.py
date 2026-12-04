@@ -616,6 +616,18 @@ class UIPagesMixin:
             pady=6,
             cursor="hand2",
             command=lambda: (self.toggle_3d_board(), self._render_sub_page("profile")),
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            toggles,
+            text=f"⇅ PvP Flip: {'ON' if getattr(self, 'auto_flip_pvp', True) else 'OFF'}",
+            font=("Segoe UI", 9, "bold"),
+            bg=t["accent_green"] if getattr(self, "auto_flip_pvp", True) else t["btn_bg"],
+            fg="#FFFFFF" if getattr(self, "auto_flip_pvp", True) else t["text"],
+            relief="flat",
+            bd=0,
+            pady=6,
+            cursor="hand2",
+            command=lambda: (self.toggle_auto_flip_pvp(), self._render_sub_page("profile")),
         ).pack(side="left", fill="x", expand=True)
 
         # Card 2: Game Library, PGN, FEN & External Engine

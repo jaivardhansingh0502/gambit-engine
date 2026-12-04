@@ -155,6 +155,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         self.piece_style = pref_piece_style if pref_piece_style in PIECE_STYLES else "Vector Staunton"
         self.blindfold_mode = bool(saved_prefs.get("blindfold_mode", False))
         self.board_3d_mode = bool(saved_prefs.get("board_3d_mode", False))
+        self.auto_flip_pvp = bool(saved_prefs.get("auto_flip_pvp", True))
         self.external_uci_path = str(saved_prefs.get("external_uci_path", "") or "")
         self.external_uci_name = str(saved_prefs.get("external_uci_name", "") or "")
         self.use_external_uci = bool(saved_prefs.get("use_external_uci", False))
@@ -1221,6 +1222,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         self.show_eval_bar_var = tk.BooleanVar(value=self.show_eval_bar)
         self.blindfold_var = tk.BooleanVar(value=self.blindfold_mode)
         self.board_3d_var = tk.BooleanVar(value=self.board_3d_mode)
+        self.auto_flip_var = tk.BooleanVar(value=self.auto_flip_pvp)
         self.theme_button = tk.Menubutton(
             self.setup_tools_row,
             text="🎨 Theme ▾",
@@ -1286,6 +1288,11 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             variable=self.board_3d_var,
             command=self.toggle_3d_board
         )
+        self.theme_menu.add_checkbutton(
+            label="⇅ PvP Auto-Flip Board",
+            variable=self.auto_flip_var,
+            command=self.toggle_auto_flip_pvp
+        )
         self.theme_menu.add_separator()
         self.theme_menu.add_command(label="🎓 Training Packs & Coord Drill...", command=self.open_drill_picker_dialog)
         self.theme_menu.add_command(label="📶 Wi-Fi / LAN / Cable 1v1...", command=self.open_lan_dialog)
@@ -1327,7 +1334,24 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             cursor="hand2",
             command=self.open_mobile_dialog
         )
-        self.mobile_button.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.mobile_button.pack(side="left", fill="x", expand=True, padx=(4, 4))
+
+        self.auto_flip_btn = tk.Button(
+            self.setup_net_row,
+            text="⇅ Auto-Flip: ON",
+            font=("Segoe UI", 8, "bold"),
+            bg=self.theme["accent_green"],
+            fg="#FFFFFF",
+            activebackground=self.theme["btn_active"],
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            pady=6,
+            cursor="hand2",
+            command=self.toggle_auto_flip_pvp
+        )
+        self.auto_flip_btn.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self._refresh_auto_flip_button()
 
         self.active_sidebar_tab = "moves"
         self.switch_sidebar_tab("moves")
@@ -1529,6 +1553,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
                 "show_eval_bar": bool(self.show_eval_bar),
                 "blindfold_mode": bool(self.blindfold_mode),
                 "board_3d_mode": bool(getattr(self, "board_3d_mode", False)),
+                "auto_flip_pvp": bool(getattr(self, "auto_flip_pvp", True)),
                 "sound_enabled": bool(self.sound_enabled),
                 "difficulty": self.difficulty_var.get(),
                 "time_control": self.time_control_name,
@@ -1569,6 +1594,43 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
         if save:
             self._save_preferences()
         self.draw_board()
+
+    def _refresh_auto_flip_button(self):
+        if not hasattr(self, "auto_flip_btn"):
+            return
+        t = self.theme
+        enabled = bool(getattr(self, "auto_flip_pvp", True))
+        self.auto_flip_btn.configure(
+            text=f"⇅ Auto-Flip: {'ON' if enabled else 'OFF'}",
+            bg=t["accent_green"] if enabled else t["btn_bg"],
+            fg="#FFFFFF" if enabled else t["text"],
+            activebackground=t["btn_active"],
+        )
+
+    def toggle_auto_flip_pvp(self):
+        self.set_auto_flip_pvp(not getattr(self, "auto_flip_pvp", True))
+
+    def set_auto_flip_pvp(self, enabled, save=True):
+        self.auto_flip_pvp = bool(enabled)
+        if hasattr(self, "auto_flip_var"):
+            self.auto_flip_var.set(self.auto_flip_pvp)
+        if save:
+            self._save_preferences()
+        self._refresh_auto_flip_button()
+        if (
+            not self.closing
+            and self.game_mode == MODE_PVP
+            and self.auto_flip_pvp
+            and not self.variation_mode
+            and self.game_status not in GAME_OVER_STATUSES
+            and self.is_viewing_live()
+        ):
+            desired_flipped = not self.white_turn
+            if self.board_flipped != desired_flipped:
+                self.board_flipped = desired_flipped
+                self._refresh_clocks()
+                self._draw_board_eval_bar(self.current_eval_score)
+                self.draw_board()
 
     def _close_external_uci(self):
         client = getattr(self, "_external_uci_client", None)
@@ -3247,6 +3309,7 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
             menu_obj.configure(bg=t["card"], fg=t["text"], activebackground=t["accent_blue"])
 
         self._refresh_3d_button()
+        self._refresh_auto_flip_button()
         self._refresh_sidebar_tabs()
         self._refresh_mode_buttons()
         self._refresh_clocks()
@@ -4688,6 +4751,14 @@ class GambitUI(UIAnalysisMixin, UIDialogsMixin, UIPagesMixin):
                 and not self.closing
             ):
                 self.root.after(260, self.show_post_game_summary)
+
+        if (
+            self.game_mode == MODE_PVP
+            and getattr(self, "auto_flip_pvp", True)
+            and not self.variation_mode
+            and self.game_status not in GAME_OVER_STATUSES
+        ):
+            self.board_flipped = not self.white_turn
 
         self.update_evaluation_panel(board, engine_eval=engine_eval, ai_eval=resolved_ai_cp)
         self._update_opening_banner(self.view_index)
