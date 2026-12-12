@@ -8,12 +8,13 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from ai import AI, get_position, make_move, send_move_to_engine
+from chess_utils import get_engine_path
 
 
 class GambitAITests(unittest.TestCase):
     def setUp(self):
         self.engine = subprocess.Popen(
-            [os.path.join(ROOT_DIR, "gambit.exe")],
+            [get_engine_path()],
             cwd=ROOT_DIR,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

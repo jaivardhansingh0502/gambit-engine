@@ -747,12 +747,14 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
    - Removed 3 unused `char king;` declarations in `Board.cpp` (`canRookSaveKing`, `canBishopSaveKing`, `canQueenSaveKing`) for zero-warning `-Wall -Wextra` builds.
 2. **macOS Runner Queue Cancellation & Concurrency (`.github/workflows/build-releases.yml`):**
    - Switched macOS desktop and unsigned iOS IPA CI jobs from capacity-throttled `macos-latest` (`arm64` pool cancellations on `77ab9ab`, `969914e`, `beb0d80`, `c360359`) to `macos-15-intel` (builds Universal `arm64` + `x86_64` `gambit` engine, macOS bundle, and iOS IPA), added `concurrency:` to prevent duplicate queued runs, and added `tests/test_mobile.py` to macOS verification.
-3. **Windows UI Test Timing Hardening (`tests/test_ui_logic.py`):**
+3. **Cross-Platform Test & Network Discovery Fixes (`tests/test_ai.py`, `tests/test_engine.py`, `tests/test_ui_logic.py`, `lan_net.py`):**
+   - Replaced hardcoded `gambit.exe` executable paths in `tests/test_ai.py` and `tests/test_engine.py` with `get_engine_path()` so macOS/Linux CI runs invoke the compiled `./gambit` binary instead of crashing with `Exec format error`.
+   - Added a `0.35s` DNS timeout guard and per-scan caching in `lan_net.py` (`get_local_ip_addresses()`, `discover_lan_hosts()`) so `.local` mDNS lookups cannot stall headless macOS/Linux CI VMs.
    - Converted fixed `root.after(...)` delays in `test_startup_modal_and_live_clock_ticking` (`step_check_clock`) and `test_puzzles_multipv_autoplay_chess960_aivai_and_summary` (`step_after_p1_wrong`) into bounded polling loops so slower CI runners cannot race engine/clock startup or puzzle reload timers.
 
 ### Verification
 - `g++ -std=c++17 -O2 -Wall -Wextra -static -static-libgcc -static-libstdc++ ... -o gambit.exe` — Passed (0 warnings, 0 errors).
-- `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 74.107s)**.
+- `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 28.652s)**.
 
 
 

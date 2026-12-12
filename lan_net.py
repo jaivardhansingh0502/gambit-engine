@@ -63,17 +63,23 @@ def get_local_ip_addresses():
     except Exception:
         pass
 
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            _add(info[4][0])
-    except Exception:
-        pass
+    def _resolve_hostname_ips():
+        try:
+            host = socket.gethostname()
+            for info in socket.getaddrinfo(host, None, socket.AF_INET):
+                _add(info[4][0])
+        except Exception:
+            pass
+        try:
+            host = socket.gethostname()
+            for ip in socket.gethostbyname_ex(host)[2]:
+                _add(ip)
+        except Exception:
+            pass
 
-    try:
-        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
-            _add(ip)
-    except Exception:
-        pass
+    dns_thread = threading.Thread(target=_resolve_hostname_ips, daemon=True)
+    dns_thread.start()
+    dns_thread.join(timeout=0.35)
 
     if not ips:
         return ["127.0.0.1"]
@@ -92,9 +98,10 @@ def get_local_ip_addresses():
     return sorted(ips, key=_rank)
 
 
-def _broadcast_targets():
+def _broadcast_targets(local_ips=None):
     targets = {"255.255.255.255", "169.254.255.255"}
-    for ip in get_local_ip_addresses():
+    ips = local_ips if local_ips is not None else get_local_ip_addresses()
+    for ip in ips:
         parts = ip.split(".")
         if len(parts) == 4:
             targets.add(f"{parts[0]}.{parts[1]}.{parts[2]}.255")
@@ -109,12 +116,13 @@ def discover_lan_hosts(timeout=1.1, discovery_port=DISCOVERY_PORT):
     sockets.append(main_sock)
 
     try:
+        local_ips = get_local_ip_addresses()
         main_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         main_sock.setblocking(False)
-        targets = _broadcast_targets() + ["127.0.0.1"]
+        targets = _broadcast_targets(local_ips) + ["127.0.0.1"]
 
         # Also bind per-interface sender sockets so Hotspot/Wi-Fi adapters emit probes even if VPN/Ethernet is primary
-        for local_ip in get_local_ip_addresses():
+        for local_ip in local_ips:
             if local_ip == "127.0.0.1":
                 continue
             try:

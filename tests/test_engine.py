@@ -29,7 +29,7 @@ from puzzles import PUZZLES
 class GambitEngineTests(unittest.TestCase):
     def setUp(self):
         self.engine = subprocess.Popen(
-            [os.path.join(ROOT_DIR, "gambit.exe")],
+            [get_engine_path()],
             cwd=ROOT_DIR,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -295,7 +295,7 @@ class GambitEngineTests(unittest.TestCase):
 
     def test_uci_protocol_handshake_position_and_go(self):
         uci_proc = subprocess.Popen(
-            [os.path.join(ROOT_DIR, "gambit.exe")],
+            [get_engine_path()],
             cwd=ROOT_DIR,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
