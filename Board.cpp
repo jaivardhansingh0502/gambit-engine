@@ -1434,18 +1434,15 @@ bool Board::isLegalMove(Move move)
     bool Board :: canRookSaveKing(bool whiteTurn)
     {
         char rook ;
-        char king ;
 
         if(whiteTurn)
         {
             rook = 'R' ;
-            king = 'K' ;
         }
 
         else
         {
             rook = 'r' ;
-            king = 'k' ;
         }
 
         for(int i = 0 ; i < 8 ; i ++)
@@ -1781,18 +1778,15 @@ bool Board::isLegalMove(Move move)
     bool Board :: canBishopSaveKing(bool whiteTurn)
     {
         char bishop ;
-        char king ;
 
         if(whiteTurn)
         {
             bishop = 'B' ;
-            king = 'K' ;
         }
 
         else
         {
             bishop = 'b' ;
-            king = 'k' ;
         }
 
         for(int i = 0 ; i < 8 ; i++)
@@ -2190,7 +2184,6 @@ bool Board::isLegalMove(Move move)
 
 
         char queen ;
-        char king ;
 
         if(whiteTurn)
         {

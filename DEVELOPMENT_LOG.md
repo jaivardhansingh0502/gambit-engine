@@ -737,6 +737,23 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `python -m py_compile chess_utils.py ui.py ui_pages.py tests\test_ui_logic.py` — Passed.
 - `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 28.742s)** including `test_pvp_auto_flip_board_on_turn_change`.
 
+---
+
+## Milestone 34: GitHub Actions Cross-Platform CI & Build Failure Resolution
+
+### Tracked Failures & Fixes
+1. **macOS C++ Engine Compile Failure (`main.cpp`, `Board.cpp`):**
+   - `main.cpp` unguardedly included `<windows.h>` and called `SetConsoleOutputCP(CP_UTF8)` / `SetConsoleCP(CP_UTF8)`, breaking `clang++` in `Build (macOS)` on commits `e2efdbc`–`4f361ff`. Guarded both with `#ifdef _WIN32 ... #endif`.
+   - Removed 3 unused `char king;` declarations in `Board.cpp` (`canRookSaveKing`, `canBishopSaveKing`, `canQueenSaveKing`) for zero-warning `-Wall -Wextra` builds.
+2. **macOS Runner Queue Cancellation & Concurrency (`.github/workflows/build-releases.yml`):**
+   - Switched macOS desktop and unsigned iOS IPA CI jobs from capacity-throttled `macos-latest` (`arm64` pool cancellations on `77ab9ab`, `969914e`, `beb0d80`, `c360359`) to `macos-15-intel` (builds Universal `arm64` + `x86_64` `gambit` engine, macOS bundle, and iOS IPA), added `concurrency:` to prevent duplicate queued runs, and added `tests/test_mobile.py` to macOS verification.
+3. **Windows UI Test Timing Hardening (`tests/test_ui_logic.py`):**
+   - Converted fixed `root.after(...)` delays in `test_startup_modal_and_live_clock_ticking` (`step_check_clock`) and `test_puzzles_multipv_autoplay_chess960_aivai_and_summary` (`step_after_p1_wrong`) into bounded polling loops so slower CI runners cannot race engine/clock startup or puzzle reload timers.
+
+### Verification
+- `g++ -std=c++17 -O2 -Wall -Wextra -static -static-libgcc -static-libstdc++ ... -o gambit.exe` — Passed (0 warnings, 0 errors).
+- `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 74.107s)**.
+
 
 
 

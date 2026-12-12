@@ -504,11 +504,14 @@ class GambitUIFlowTests(unittest.TestCase):
                             for btn in child.winfo_children():
                                 if isinstance(btn, tk.Button) and "Player vs AI" in btn.cget("text"):
                                     btn.invoke()
-                                    root.after(700, step_check_clock)
+                                    root.after(700, lambda: step_check_clock(0))
                                     return
             root.after(40, step_interact_modal)
 
-        def step_check_clock():
+        def step_check_clock(tries=0):
+            if (app.engine_busy or app.white_time >= 179.6) and tries < 25:
+                root.after(80, lambda n=tries + 1: step_check_clock(n))
+                return
             results["in_modal"] = app._in_modal
             results["time_control"] = app.time_control_name
             results["white_time_after"] = app.white_time
@@ -1302,11 +1305,11 @@ class GambitUIFlowTests(unittest.TestCase):
             results["p1_mode"] = app.game_mode
             # Legal but wrong move d2d4 resets streak and reloads
             app.make_move("d2d4", animate=False)
-            root.after(550, step_after_p1_wrong)
+            root.after(550, lambda: step_after_p1_wrong(0))
 
-        def step_after_p1_wrong():
-            if app.engine_busy:
-                root.after(40, step_after_p1_wrong)
+        def step_after_p1_wrong(tries=0):
+            if (app.engine_busy or len(app.move_history) > 0) and tries < 35:
+                root.after(50, lambda n=tries + 1: step_after_p1_wrong(n))
                 return
             results["p1_wrong_streak"] = app.puzzle_streak
             results["p1_wrong_history_len"] = len(app.move_history)
