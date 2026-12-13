@@ -92,7 +92,7 @@ DEFAULT_TIME_CONTROLS = {
     "Rapid (15+10)": (900, 10),
 }
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.7.0"
 GITHUB_RELEASES_URL = "https://github.com/jaivardhansingh0502/gambit-engine/releases"
 
 DEFAULT_USER_SETTINGS = {

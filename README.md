@@ -114,9 +114,9 @@ Chess/
 
 ## 🛠️ Build, Run, Package & Test
 
-### 1. Download Ready-to-Run Apps (Windows, macOS & Android APK)
+### 1. Download Ready-to-Run Apps (Windows, macOS, Android & iOS)
 
-- **GitHub Actions Builds:** Every push to `main` (and version tag `v*`) automatically builds `GambitChess-Windows.zip` (`GambitChess.exe`), `GambitChess-macOS` (`GambitChess.app` + `.dmg`), and `GambitChess-Android.apk` (Capacitor Android build) in the repository's **Actions** / **Releases** tab.
+- **GitHub Actions Builds:** Every push to `main` (and version tag `v*`) automatically builds `GambitChess-Windows.zip` (`GambitChess.exe`), `GambitChess-macOS.zip` / `.dmg` (`GambitChess.app`), `GambitChess-Android.apk`, and unsigned `GambitChess-iOS.ipa` in the repository's **Actions** / **Releases** tab.
 
 ### 1B. Mobile App (Android & iPhone PWA + Local Wi-Fi Play)
 
@@ -152,6 +152,6 @@ python -m unittest discover -s tests -v
 
 ## 📌 Current Status
 
-Gambit is playable end-to-end as Player vs AI (`White`/`Black`/`Random`), Player vs Player, **LAN Peer-to-Peer Multiplayer (Wi-Fi + USB4/Thunderbolt + Serial COM)**, **Mobile PWA + Android APK (`mobile/`, `mobile_server.py`)**, **Tactics Puzzles / Endgame Drills / Opening Repertoire / 60s Coordinate Trainer**, **AI vs AI (with Pause/What-If/Return)**, and full **Chess960** desktop & mobile chess application backed by a 60-test `unittest` suite covering C++ rules/Perft/UCI/Multi-PV/mop-up/Chess960/drills/puzzles/LAN/FEN/draws, SAN/PGN import & export, vector pieces/blindfold/variations, mobile JS engine/server relay, evaluation, AI, and Tkinter GUI workflows. See [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for the milestone history.
+Gambit is playable end-to-end as Player vs AI (`White`/`Black`/`Random`), Player vs Player (with automatic single-laptop board flip), **LAN Peer-to-Peer Multiplayer (Wi-Fi + USB4/Thunderbolt + Serial COM)**, **Mobile PWA + Android APK / iOS IPA (`mobile/`, `mobile_server.py`)**, **3D Perspective Board & 3D Sculpted Pieces**, **Tactics Puzzles / Endgame Drills / Opening Repertoire / Puzzle Rush / 60s Coordinate Trainer**, **AI vs AI (with Pause/What-If/Return)**, and full **Chess960** desktop & mobile chess application backed by a 66-test `unittest` suite covering C++ rules/Perft/UCI/Multi-PV/mop-up/Chess960/drills/puzzles/LAN/FEN/draws, SAN/PGN import & export, vector pieces/blindfold/variations, mobile JS engine/server relay, evaluation, AI, and Tkinter GUI workflows. See [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) for the milestone history.
 
 ♟️ One move at a time.

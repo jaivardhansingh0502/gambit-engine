@@ -756,6 +756,20 @@ Baseline Commit: `b070b5e` (*Temporary Move Removed*)
 - `g++ -std=c++17 -O2 -Wall -Wextra -static -static-libgcc -static-libstdc++ ... -o gambit.exe` — Passed (0 warnings, 0 errors).
 - `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 28.652s)**.
 
+---
+
+## Milestone 35: Final Release `v2.7.0` & Atomic Multi-Platform Release Pipeline
+
+### Implemented Changes
+1. **Atomic GitHub Release Pipeline (`.github/workflows/build-releases.yml`):**
+   - Eliminated parallel `softprops/action-gh-release@v2` race conditions across the 4 OS/mobile build jobs by consolidating release creation into a single dependent `release` job (`needs: [build, build-android, build-ios]`) that downloads all `GambitChess-*` artifacts via `actions/download-artifact@v4` (`merge-multiple: true`) and uploads every installer together (`GambitChess-Windows.zip`, `GambitChess-macOS.zip`, `GambitChess-macOS.dmg`, `GambitChess-Android.apk`, `GambitChess-iOS.ipa`) with generated release notes.
+2. **Version Synchronization (`chess_utils.py`, `package.json`, `mobile/sw.js`, `README.md`):**
+   - Updated `APP_VERSION` (`2.7.0`), `package.json` (`2.7.0`), service worker cache (`gambit-chess-mobile-v7`), and `README.md` release/test documentation ahead of tagging `v2.7.0`.
+
+### Verification
+- `python -m py_compile chess_utils.py ui_dialogs.py` — Passed.
+- `python -m unittest discover -s tests -v` — **66 / 66 tests passed (`OK` in 64.065s)**.
+
 
 
 
